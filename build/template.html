@@ -1,0 +1,596 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Every Last Drop</title>
+<meta name="claude:search" content="Every Last Drop is a production planner for the game Satisfactory that works from inputs instead of targets. You enter the resource nodes or item rates you have, such as two normal and one impure crude oil node, and it ranks everything you can make and draws the build plan with the highest possible output: buildings, clock speeds, recipes, power and a flow diagram. Styled like an engineering blueprint sheet. Also known as a factory calculator, ratio calculator or production chain optimizer.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Saira+Condensed:wght@500;600;700&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root {
+  /* Layout: a drafting sheet. Inputs strip on top, ranked "what you can make" rail on the left,
+     the chosen build plan drawn as a blueprint sheet on the right. */
+  --paper: #e9eef4;
+  --panel: #f7f9fc;
+  --ink: #12304f;
+  --muted: #557089;
+  --line: #a9bccf;
+  --grid: rgba(18, 48, 79, .07);
+  --accent: #c2540a;
+  --accent-soft: rgba(194, 84, 10, .12);
+  --warn: #a8321f;
+  --ok: #1f7a55;
+  --wl: 36%;
+  --display: "Saira Condensed", "Arial Narrow", sans-serif;
+  --body: "IBM Plex Sans", system-ui, sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --paper: #0d2440; --panel: #12305a; --ink: #dce9f8; --muted: #93b0cf; --line: #37608f;
+    --grid: rgba(160, 200, 240, .07); --accent: #ffad42; --accent-soft: rgba(255, 173, 66, .14);
+    --warn: #ff8f7a; --ok: #6fdcae; --wl: 72%;
+  }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --paper: #0d2440; --panel: #12305a; --ink: #dce9f8; --muted: #93b0cf; --line: #37608f;
+  --grid: rgba(160, 200, 240, .07); --accent: #ffad42; --accent-soft: rgba(255, 173, 66, .14);
+  --warn: #ff8f7a; --ok: #6fdcae; --wl: 72%;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body {
+  background-color: var(--paper);
+  background-image: linear-gradient(var(--grid) 1px, transparent 1px), linear-gradient(90deg, var(--grid) 1px, transparent 1px);
+  background-size: 24px 24px;
+  color: var(--ink); font: 15px/1.45 var(--body);
+}
+.wrap { max-width: 1400px; margin: 0 auto; padding: 20px 16px 48px; display: flex; flex-direction: column; gap: 16px; }
+h1, h2, h3 { font-family: var(--display); text-transform: uppercase; letter-spacing: .04em; margin: 0; text-wrap: balance; }
+h1 { font-size: 34px; font-weight: 700; line-height: 1; }
+h2 { font-size: 20px; font-weight: 600; }
+h3 { font-size: 15px; font-weight: 600; color: var(--muted); letter-spacing: .08em; }
+header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 18px; }
+header p { margin: 0; color: var(--muted); max-width: 65ch; }
+.num { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+.panel { background: var(--panel); border: 1.5px solid var(--ink); padding: 14px; }
+.panel-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 10px; }
+
+button, select, input { font: inherit; color: var(--ink); }
+select, input[type="number"], input[type="search"] {
+  background: var(--paper); border: 1px solid var(--line); padding: 5px 7px; border-radius: 2px; min-width: 0;
+}
+input[type="number"] { font-family: var(--mono); width: 5.5em; }
+button { cursor: pointer; background: transparent; border: 1px solid var(--ink); padding: 5px 11px; border-radius: 2px;
+  font-family: var(--display); text-transform: uppercase; letter-spacing: .06em; font-weight: 600; font-size: 14px; }
+button:hover { background: var(--accent-soft); }
+button.primary { background: var(--ink); color: var(--panel); }
+button.primary:hover { background: var(--accent); border-color: var(--accent); }
+button.x { border-color: transparent; padding: 3px 8px; color: var(--muted); }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* inputs */
+.in-rows { display: flex; flex-direction: column; gap: 8px; }
+.in-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px; border: 1px dashed var(--line); }
+.in-row .rate { margin-left: auto; font-family: var(--mono); font-weight: 600; white-space: nowrap; }
+.in-row label { display: inline-flex; align-items: center; gap: 5px; color: var(--muted); font-size: 13px; }
+.in-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 20px; margin-top: 10px; }
+.check { display: inline-flex; align-items: center; gap: 6px; }
+.check[hidden] { display: none; }
+details.alts { margin-top: 10px; border-top: 1px solid var(--line); padding-top: 8px; }
+details.alts summary { cursor: pointer; color: var(--muted); }
+.alt-tools { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0; }
+.alt-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 2px 14px; max-height: 240px; overflow: auto; font-size: 13px; }
+
+/* main */
+.main { display: grid; grid-template-columns: 330px minmax(0, 1fr); gap: 16px; align-items: start; }
+@media (max-width: 900px) { .main { grid-template-columns: minmax(0, 1fr); } }
+.rail input[type="search"] { width: 100%; margin-bottom: 8px; }
+.targets { display: flex; flex-direction: column; max-height: 720px; overflow: auto; border-top: 1px solid var(--line); }
+@media (max-width: 900px) { .targets { max-height: 300px; } }
+.t-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 10px; text-align: left; border: 0; border-bottom: 1px solid var(--line);
+  border-left: 4px solid transparent; padding: 7px 8px; font: inherit; text-transform: none; letter-spacing: 0; border-radius: 0; }
+.t-row .nm { font-weight: 500; overflow-wrap: anywhere; }
+.t-row .rt { font-family: var(--mono); font-weight: 600; text-align: right; }
+.t-row .sub { grid-column: 1 / -1; color: var(--muted); font-size: 12px; font-family: var(--mono); }
+.t-row[aria-pressed="true"] { border-left-color: var(--accent); background: var(--accent-soft); }
+.empty { color: var(--muted); padding: 14px 4px; }
+
+/* sheet */
+.sheet { padding: 0; }
+.titleblock { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr) auto; border-bottom: 1.5px solid var(--ink); }
+.titleblock > div { padding: 10px 14px; border-right: 1px solid var(--line); min-width: 0; }
+.titleblock > div:last-child { border-right: 0; display: flex; align-items: center; }
+.titleblock .k { font-family: var(--display); text-transform: uppercase; letter-spacing: .1em; font-size: 12px; color: var(--muted); }
+.titleblock .v { font-family: var(--display); text-transform: uppercase; font-size: 26px; font-weight: 700; line-height: 1.05; color: var(--accent); overflow-wrap: anywhere; }
+.titleblock .v.small { font-family: var(--mono); text-transform: none; font-size: 13px; font-weight: 500; color: var(--ink); line-height: 1.4; }
+@media (max-width: 700px) { .titleblock { grid-template-columns: minmax(0, 1fr); } .titleblock > div { border-right: 0; border-bottom: 1px solid var(--line); } }
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); border-bottom: 1.5px solid var(--ink); }
+.tile { padding: 12px 14px; border-right: 1px solid var(--line); }
+.tile .big { font-family: var(--mono); font-size: 24px; font-weight: 600; line-height: 1.15; }
+.tile .big small { font-size: 13px; font-weight: 400; color: var(--muted); }
+.tile .lbl { font-family: var(--display); text-transform: uppercase; letter-spacing: .1em; font-size: 12px; color: var(--muted); }
+.sec { padding: 14px; border-bottom: 1px solid var(--line); }
+.sec:last-child { border-bottom: 0; }
+.sec h3 { margin-bottom: 8px; }
+.diagram { overflow: auto; max-height: 760px; border: 1px solid var(--line); background: var(--paper); }
+svg text { font-family: var(--body); fill: var(--ink); }
+svg .n-box { fill: var(--panel); stroke: var(--ink); stroke-width: 1.3; }
+svg .n-src .n-box { stroke-dasharray: 4 3; }
+svg .n-out .n-box { stroke: var(--accent); stroke-width: 2.2; fill: var(--accent-soft); }
+svg .n-by .n-box { stroke: var(--muted); stroke-dasharray: 2 3; }
+svg .n-dev .t1 { font-size: 13px; }
+svg .t1 { font-family: var(--display); font-size: 15px; font-weight: 600; letter-spacing: .03em; text-transform: uppercase; }
+svg .t2 { font-size: 11.5px; }
+svg .t3 { font-family: var(--mono); font-size: 11px; fill: var(--muted); }
+svg .mod { fill: none; stroke: var(--line); stroke-dasharray: 3 4; }
+svg .it { color: var(--c); }
+svg .run { fill: none; stroke: currentColor; stroke-width: 2; stroke-linejoin: round; }
+svg .run.pipe { stroke-width: 5; stroke-opacity: .8; }
+svg .halo { fill: none; stroke: var(--paper); stroke-width: 8; }
+svg .halo.pipe { stroke-width: 11; }
+svg .arr, svg .sp, svg .jn { fill: currentColor; }
+svg .mg { fill: var(--paper); stroke: currentColor; stroke-width: 2; }
+svg .lbl { font-family: var(--mono); font-size: 11px; fill: currentColor; paint-order: stroke; stroke: var(--paper); stroke-width: 3px; }
+svg .it.dim { opacity: .12; }
+.legend { display: flex; flex-wrap: wrap; gap: 6px 18px; margin-top: 8px; font-size: 13px; color: var(--ink); }
+.legend span { display: inline-flex; align-items: center; gap: 5px; }
+.legend svg { color: var(--ink); }
+.tbl-wrap { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; min-width: 760px; }
+th { font-family: var(--display); text-transform: uppercase; letter-spacing: .08em; font-size: 13px; color: var(--muted); text-align: left; font-weight: 600; }
+th, td { padding: 7px 10px 7px 0; border-bottom: 1px solid var(--line); vertical-align: top; }
+td.num, th.num { text-align: right; padding-right: 0; white-space: nowrap; }
+td.num:first-child, th.num:first-child { padding-right: 12px; width: 1%; color: var(--muted); }
+td .cnt { font-family: var(--mono); font-weight: 600; }
+td .dim { color: var(--muted); font-size: 12px; }
+.io { display: flex; flex-direction: column; gap: 1px; font-size: 13px; }
+.io span b { font-family: var(--mono); font-weight: 500; }
+.belt { font-style: normal; font-size: 11.5px; font-family: var(--mono); color: var(--accent); border: 1px solid var(--line); border-radius: 2px; padding: 0 4px; white-space: nowrap; }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.chip { border: 1px solid var(--line); padding: 4px 9px; font-size: 13px; border-radius: 2px; }
+.chip b { font-family: var(--mono); font-weight: 600; }
+.chip.warn { border-color: var(--warn); color: var(--warn); }
+.chip.ok { border-color: var(--ok); }
+.note { color: var(--muted); font-size: 13px; margin: 8px 0 0; max-width: 75ch; }
+footer { color: var(--muted); font-size: 12px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>Every Last Drop</h1>
+    <p>Say what you have coming in. The planner works out everything it can become and draws the build that squeezes the most out of it.</p>
+  </header>
+
+  <section class="panel" aria-labelledby="h-in">
+    <div class="panel-head">
+      <h2 id="h-in">1 &middot; What you have</h2>
+      <button id="add-input" type="button">+ Add input</button>
+    </div>
+    <div class="in-rows" id="in-rows"></div>
+    <div class="in-foot">
+      <label class="check" id="water-wrap"><input type="checkbox" id="water-free"> Water is unlimited</label>
+      <label class="check"><input type="checkbox" id="use-alts"> Use alternate recipes</label>
+      <label class="check">Power Shards to use <input type="number" id="shards" min="0" step="1"></label>
+      <label class="check">Somersloops to use <input type="number" id="sloops" min="0" step="1"></label>
+    </div>
+    <details class="alts" id="alts">
+      <summary id="alts-sum">Choose which alternate recipes you have unlocked</summary>
+      <div class="alt-tools">
+        <input type="search" id="alt-q" placeholder="Filter recipes" aria-label="Filter alternate recipes">
+        <button type="button" id="alt-all">All on</button>
+        <button type="button" id="alt-none">All off</button>
+      </div>
+      <div class="alt-list" id="alt-list"></div>
+    </details>
+  </section>
+
+  <div class="main">
+    <section class="panel rail" aria-labelledby="h-t">
+      <div class="panel-head">
+        <h2 id="h-t">2 &middot; What to make</h2>
+        <select id="sort" aria-label="Sort by">
+          <option value="pts">Most sink points</option>
+          <option value="rate">Highest rate</option>
+          <option value="name">Name</option>
+        </select>
+      </div>
+      <input type="search" id="t-q" placeholder="Search items" aria-label="Search items">
+      <div class="targets" id="targets"></div>
+    </section>
+
+    <section class="panel sheet" id="sheet" aria-live="polite"></section>
+  </div>
+
+  <footer>Recipe rates are for game version 1.0. Buildings are counted at 100% clock and the last one is underclocked to match. Sink points are AWESOME Sink value per minute. Unofficial fan tool.</footer>
+</div>
+
+<script>
+const DATA = /*DATA*/null;
+/*CORE*/
+</script>
+<script>
+// ---------- state ----------
+const KEY = 'sfplan.v1';
+const DEFAULT = { inputs: [{ item: OIL, mode: 'normal', count: 2, mk: 1, clock: 100, rate: 120 }, { item: OIL, mode: 'impure', count: 1, mk: 1, clock: 100, rate: 60 }],
+  waterFree: true, useAlts: false, off: [], target: null, sort: 'pts', rev: 2, shards: 0, sloops: 0 };
+let S = JSON.parse(JSON.stringify(DEFAULT));
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+function fmt(v) {
+  if (!isFinite(v)) return '∞';
+  const d = Math.abs(v) >= 1000 ? 0 : Math.abs(v) >= 100 ? 1 : 2;
+  return Number(v.toFixed(d)).toLocaleString('en-US', { maximumFractionDigits: d });
+}
+const unit = i => i === POWER ? ' MW' : ITEMS[i].liquid ? ' m³/min' : '/min';
+const pts = i => ITEMS[i].liquid ? 0 : ITEMS[i].pts;
+const PUR = { impure: 0.5, normal: 1, pure: 2 };
+const hasNodes = i => ITEMS[i].raw && i !== WATER && ITEMS[i].name !== 'Nitrogen Gas';
+function inputRate(r) {
+  if (r.mode === 'custom' || !hasNodes(r.item)) return Math.max(0, +r.rate || 0);
+  const base = r.item === OIL ? 120 : 60 * Math.pow(2, (r.mk || 1) - 1);
+  return base * PUR[r.mode] * Math.max(0, +r.count || 0) * Math.max(0, +r.clock || 0) / 100;
+}
+function save() { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {} }
+function supplyMap() {
+  const m = new Map();
+  for (const r of S.inputs) { const v = inputRate(r); if (v > 0 && !(S.waterFree && r.item === WATER)) m.set(r.item, (m.get(r.item) || 0) + v); }
+  return m;
+}
+const freeSet = () => new Set(S.waterFree ? [WATER] : []);
+const offSet = () => new Set(S.off);
+function allowedFn() { const off = offSet(); return r => !r.alt || (S.useAlts && !off.has(r.name)); }
+
+// ---------- inputs UI ----------
+const sortedItems = ITEMS.filter(i => i.id !== POWER).sort((a, b) => a.name.localeCompare(b.name));
+function itemOptions(sel) {
+  const o = i => `<option value="${i.id}"${i.id === sel ? ' selected' : ''}>${esc(i.name)}</option>`;
+  return `<optgroup label="Raw resources">${sortedItems.filter(i => i.raw).map(o).join('')}</optgroup><optgroup label="Parts and fluids">${sortedItems.filter(i => !i.raw).map(o).join('')}</optgroup>`;
+}
+function renderInputs() {
+  $('in-rows').innerHTML = S.inputs.map((r, k) => {
+    const nodes = hasNodes(r.item), mode = nodes ? r.mode : 'custom';
+    const modeSel = nodes ? `<select id="in-mode-${k}" data-k="${k}" data-f="mode" aria-label="Source">
+      ${['impure', 'normal', 'pure'].map(m => `<option value="${m}"${mode === m ? ' selected' : ''}>${m[0].toUpperCase() + m.slice(1)} node</option>`).join('')}
+      <option value="custom"${mode === 'custom' ? ' selected' : ''}>Set rate</option></select>` : '';
+    let detail;
+    if (mode === 'custom') detail = `<label>Rate <input type="number" id="in-rate-${k}" data-k="${k}" data-f="rate" min="0" step="any" value="${+r.rate || 0}"> ${ITEMS[r.item].liquid ? 'm³/min' : 'per min'}</label>`;
+    else detail = `<label>Nodes <input type="number" id="in-count-${k}" data-k="${k}" data-f="count" min="1" step="1" value="${+r.count || 1}"></label>` +
+      (r.item === OIL ? `<label>Oil Extractor</label>` : `<label>Miner <select id="in-mk-${k}" data-k="${k}" data-f="mk">${[1, 2, 3].map(m => `<option value="${m}"${+r.mk === m ? ' selected' : ''}>Mk.${m}</option>`).join('')}</select></label>`) +
+      `<label>Clock <input type="number" id="in-clock-${k}" data-k="${k}" data-f="clock" min="1" max="250" step="any" value="${+r.clock || 100}"> %</label>`;
+    return `<div class="in-row"><select id="in-item-${k}" data-k="${k}" data-f="item" aria-label="Resource">${itemOptions(r.item)}</select>${modeSel}${detail}
+      <span class="rate" id="in-out-${k}">${fmt(inputRate(r))}${unit(r.item)}</span>
+      <button type="button" class="x" data-k="${k}" data-f="del" aria-label="Remove input">✕</button></div>`;
+  }).join('') || '<div class="empty">Add an input to start.</div>';
+  $('water-free').checked = S.waterFree; $('use-alts').checked = S.useAlts; $('sort').value = S.sort; $('shards').value = S.shards; $('sloops').value = S.sloops;
+}
+$('in-rows').addEventListener('change', e => {
+  const t = e.target, k = +t.dataset.k, f = t.dataset.f; if (!f) return;
+  const r = S.inputs[k];
+  if (f === 'item') { r.item = +t.value; if (!hasNodes(r.item)) r.mode = 'custom'; else if (r.mode === 'custom' && !(r.rate > 0)) r.mode = 'normal'; }
+  else if (f === 'mode') { if (t.value === 'custom') r.rate = inputRate(r); r.mode = t.value; }
+  else r[f] = +t.value;
+  renderInputs(); recompute();
+});
+$('in-rows').addEventListener('click', e => {
+  if (e.target.dataset.f !== 'del') return;
+  S.inputs.splice(+e.target.dataset.k, 1); renderInputs(); recompute();
+});
+$('add-input').onclick = () => {
+  const usedItems = new Set(S.inputs.map(r => r.item));
+  const next = ITEMS.find(i => hasNodes(i.id) && !usedItems.has(i.id)) || ITEMS[0];
+  S.inputs.push({ item: next.id, mode: 'normal', count: 1, mk: 1, clock: 100, rate: 60 }); renderInputs(); recompute();
+};
+$('water-free').onchange = e => { S.waterFree = e.target.checked; recompute(); };
+$('use-alts').onchange = e => { S.useAlts = e.target.checked; renderAlts(); recompute(); };
+$('shards').onchange = e => { S.shards = Math.max(0, Math.floor(+e.target.value || 0)); e.target.value = S.shards; recompute(); };
+$('sloops').onchange = e => { S.sloops = Math.max(0, Math.floor(+e.target.value || 0)); e.target.value = S.sloops; recompute(); };
+$('sort').onchange = e => { S.sort = e.target.value; save(); renderTargets(); };
+$('t-q').oninput = renderTargets;
+
+const ALTS = RECIPES.filter(r => r.alt).sort((a, b) => a.name.localeCompare(b.name));
+function renderAlts() {
+  const off = offSet(), q = $('alt-q').value.trim().toLowerCase();
+  $('alts-sum').textContent = S.useAlts ? `Choose which alternate recipes you have unlocked (${ALTS.length - off.size} of ${ALTS.length} on)` : 'Alternate recipes are off';
+  $('alt-list').innerHTML = ALTS.filter(r => !q || r.name.toLowerCase().includes(q)).map(r =>
+    `<label class="check"><input type="checkbox" id="alt-${r.id}" data-r="${r.id}"${off.has(r.name) ? '' : ' checked'}${S.useAlts ? '' : ' disabled'}> ${esc(r.name)}</label>`).join('');
+}
+$('alt-list').addEventListener('change', e => {
+  const r = RECIPES[+e.target.dataset.r], off = offSet();
+  e.target.checked ? off.delete(r.name) : off.add(r.name);
+  S.off = [...off]; renderAlts(); recompute();
+});
+$('alt-q').oninput = renderAlts;
+$('alt-all').onclick = () => { S.off = []; renderAlts(); recompute(); };
+$('alt-none').onclick = () => { S.off = ALTS.map(r => r.name); renderAlts(); recompute(); };
+
+// ---------- targets ----------
+let RESULTS = [], runToken = 0, busy = false, waterReach = false;
+function recompute() {
+  save();
+  const token = ++runToken, supply = supplyMap(), free = freeSet(), allowed = allowedFn(), opt = { shards: S.shards, sloops: S.sloops };
+  const todo = candidates(supply, free, allowed), out = [];
+  // the water switch only matters when some recipe within reach takes water
+  const withWater = reachable(supply, new Set([WATER]), allowed).usable;
+  waterReach = [...withWater].some(id => RECIPES[id].ins.some(q => q[0] === WATER));
+  busy = true;
+  (function slice() {
+    if (token !== runToken) return;
+    const t0 = performance.now();
+    while (todo.length && performance.now() - t0 < 14) {
+      const p = plan(supply, free, allowed, todo.pop(), opt);
+      if (p && !p.unbounded) out.push(p);
+    }
+    if (todo.length) { $('targets').innerHTML = `<div class="empty">Working out ${todo.length} more items…</div>`; return setTimeout(slice, 0); }
+    RESULTS = out; busy = false;
+    if (!RESULTS.some(p => p.target === S.target)) {
+      const best = RESULTS.filter(p => p.target !== POWER).sort((a, b) => b.rate * pts(b.target) - a.rate * pts(a.target))[0] || RESULTS[0];
+      S.target = best ? best.target : null;
+    }
+    save(); renderTargets(); renderSheet();
+  })();
+}
+function renderTargets() {
+  if (busy) return;
+  const q = $('t-q').value.trim().toLowerCase();
+  const val = p => p.rate * pts(p.target);
+  const list = RESULTS.filter(p => !q || ITEMS[p.target].name.toLowerCase().includes(q));
+  list.sort((a, b) => (b.target === POWER) - (a.target === POWER) ||
+    (S.sort === 'name' ? ITEMS[a.target].name.localeCompare(ITEMS[b.target].name) : S.sort === 'rate' ? b.rate - a.rate : val(b) - val(a) || b.rate - a.rate));
+  $('targets').innerHTML = list.map(p => {
+    const it = ITEMS[p.target], isP = p.target === POWER;
+    const sub = isP ? 'net, after running the machines' : pts(p.target) ? `${fmt(val(p))} sink points/min` : it.liquid ? 'fluid' : 'no sink value';
+    return `<button type="button" class="t-row" data-t="${p.target}" aria-pressed="${p.target === S.target}">
+      <span class="nm">${esc(isP ? 'Power' : it.name)}</span><span class="rt">${fmt(p.rate)}${unit(p.target)}</span><span class="sub">${sub} · ${p.steps.reduce((a, s) => a + s.n, 0)} buildings</span></button>`;
+  }).join('') || `<div class="empty">${RESULTS.length ? 'No item matches that search.' : 'Nothing can be made from these inputs yet. Add a resource or raise a rate.'}</div>`;
+}
+$('targets').addEventListener('click', e => {
+  const b = e.target.closest('.t-row'); if (!b) return;
+  S.target = +b.dataset.t; save(); renderTargets(); renderSheet();
+});
+
+// ---------- flow graph ----------
+function buildGraph(p) {
+  const nodes = [], byId = new Map(), edges = [];
+  const node = (id, o) => { if (!byId.has(id)) { const n = Object.assign({ id, ins: [], outs: [] }, o); byId.set(id, n); nodes.push(n); } return byId.get(id); };
+  for (const [i, v] of p.used) node('s' + i, { kind: 'src', item: i, amt: v });
+  for (const s of p.steps) node('r' + s.r.id, { kind: 'rec', step: s });
+  const items = new Set([...p.prod.keys(), ...p.cons.keys()]);
+  for (const i of items) {
+    const P = [], C = [];
+    if (p.used.has(i)) P.push([byId.get('s' + i), p.used.get(i)]);
+    for (const s of p.steps) {
+      for (const q of s.r.outs) if (q[0] === i) P.push([byId.get('r' + s.r.id), q[1] * s.x]);
+      for (const q of s.r.ins) if (q[0] === i) C.push([byId.get('r' + s.r.id), q[1] * s.x]);
+    }
+    if (p.surplus.has(i)) C.push([node('o' + i, { kind: i === p.target ? 'out' : 'by', item: i, amt: p.surplus.get(i) }), p.surplus.get(i)]);
+    const total = P.reduce((a, x) => a + x[1], 0);
+    if (total <= 0 || !C.length) continue;
+    const link = (a, b, f, note) => { if (f > 1e-6 && a !== b) { const e = { a, b, item: i, f, note }; edges.push(e); a.outs.push(e); b.ins.push(e); } };
+    if (i === POWER || (P.length === 1 && C.length === 1)) { for (const [a, av] of P) link(a, C[0][0], av); continue; }
+    // several producers meet in a merger, several users are fed from a splitter; pipes need only one junction
+    const liquid = ITEMS[i].liquid, spill = !liquid && C.length > 1 && C.some(c => c[0].kind !== 'rec');
+    let m = null, x = null;
+    if (liquid) m = x = node('j' + i, { kind: 'dev', dev: 'Junction', item: i, amt: total });
+    else {
+      if (P.length > 1) m = node('m' + i, { kind: 'dev', dev: 'Merger', item: i, amt: total });
+      if (C.length > 1) x = node('x' + i, { kind: 'dev', dev: spill ? 'Smart splitter' : 'Splitter', item: i, amt: total });
+      if (m && x) link(m, x, total);
+    }
+    const head = m || x, tail = x || m;
+    for (const [a, av] of P) link(a, head, av);
+    for (const [b, bv] of C) link(tail, b, bv, spill && b.kind !== 'rec' ? 'overflow' : '');
+  }
+  // layers: longest path, ignoring edges that close a loop
+  const st = new Map();
+  const dfs = n => { st.set(n, 1); for (const e of n.outs) { const s = st.get(e.b); if (s === 1) e.back = true; else if (!s) dfs(e.b); } st.set(n, 2); };
+  nodes.forEach(n => { if (!st.get(n)) dfs(n); });
+  const depth = new Map();
+  const lay = n => { if (depth.has(n)) return depth.get(n); let d = 0; for (const e of n.ins) if (!e.back) d = Math.max(d, lay(e.a) + 1); depth.set(n, d); return d; };
+  nodes.forEach(lay);
+  const maxL = Math.max(0, ...depth.values());
+  nodes.forEach(n => { n.layer = n.kind === 'out' || n.kind === 'by' ? Math.max(maxL, 1) : depth.get(n); });
+  const layers = []; nodes.forEach(n => (layers[n.layer] = layers[n.layer] || []).push(n));
+  for (let i = 0; i < layers.length; i++) layers[i] = layers[i] || [];
+  layers.forEach(l => l.forEach((n, k) => n.pos = k));
+  const bary = (n, list, end) => list.length ? list.reduce((a, e) => a + e[end].pos, 0) / list.length : n.pos;
+  for (let it = 0; it < 4; it++) {
+    for (let i = 1; i < layers.length; i++) { layers[i].sort((x, y) => bary(x, x.ins, 'a') - bary(y, y.ins, 'a')); layers[i].forEach((n, k) => n.pos = k); }
+    for (let i = layers.length - 2; i >= 0; i--) { layers[i].sort((x, y) => bary(x, x.outs, 'b') - bary(y, y.outs, 'b')); layers[i].forEach((n, k) => n.pos = k); }
+  }
+  return { nodes, edges, layers };
+}
+const PAD = 16;
+const cut = (s, n) => s.length > n ? s.slice(0, n - 1) + '…' : s;
+const lineCol = i => `hsl(${(i * 47) % 360} 62% var(--wl))`;
+// Floor plan: every building drawn, a splitter/merger/junction at each one, belts and pipes routed between steps.
+function drawLayout(p) {
+  const g = buildGraph(p);
+  const isJ = n => n.kind === 'dev' && n.dev === 'Junction';       // pipes just tee together, so no box for them
+  const blocks = g.nodes.filter(n => !isJ(n)).sort((a, b) => a.layer - b.layer || a.pos - b.pos);
+  const MX = 230, MW = 46, MH = 36, PITCH = 62, LANE = 28, BW = 200;
+  let y = PAD, maxW = BW;
+  for (const n of blocks) {
+    n.y0 = y; n.port = new Map();
+    if (n.kind === 'rec') {
+      const s = n.step, solidFirst = (a, b) => ITEMS[a[0]].liquid - ITEMS[b[0]].liquid;
+      // belts sit next to the buildings, pipes on the outside, so the two kinds stay in separate bands
+      n.insQ = s.r.ins.filter(q => q[0] !== POWER).sort((a, b) => -solidFirst(a, b));
+      n.outsQ = s.r.outs.filter(q => q[0] !== POWER).sort(solidFirst);
+      n.insY = n.insQ.map((q, j) => y + 50 + j * LANE);
+      n.my = y + 50 + n.insQ.length * LANE;
+      n.outsY = n.outsQ.map((q, j) => n.my + MH + 34 + j * LANE);
+      n.h = (n.outsQ.length ? n.outsY[n.outsQ.length - 1] + 14 : n.my + MH + 12) - y;
+      n.w = MX + s.n * PITCH;
+      n.insQ.forEach((q, j) => n.port.set('i' + q[0], n.insY[j])); n.outsQ.forEach((q, j) => n.port.set('o' + q[0], n.outsY[j]));
+    } else {
+      const es = n.ins.concat(n.outs).filter(e => e.item !== POWER);
+      n.h = Math.max(n.kind === 'dev' && n.dev === 'Smart splitter' ? 58 : 42, 16 * (es.length + 1)); n.w = BW;
+      es.forEach((e, k) => n.port.set((n.ins.includes(e) ? 'i' : 'o') + e.item + ':' + (n.ins.includes(e) ? e.a.id : e.b.id), y + n.h * (k + 1) / (es.length + 1)));
+    }
+    maxW = Math.max(maxW, n.w); y += n.h + 26;
+  }
+  const H = y - 26 + PAD;
+  const py = (n, dir, e, other) => n.kind === 'rec' ? n.port.get(dir + e.item) : n.port.get(dir + e.item + ':' + other.id);
+  // runs in the left margin: one per belt connection, one shared trunk per fluid
+  const runs = [];
+  for (const e of g.edges) if (e.item !== POWER && !isJ(e.a) && !isJ(e.b)) runs.push({ item: e.item, pts: [{ y: py(e.a, 'o', e, e.b) }, { y: py(e.b, 'i', e, e.a), into: true }] });
+  for (const n of g.nodes) if (isJ(n)) runs.push({ item: n.item, pts: n.ins.map(e => ({ y: py(e.a, 'o', e, n) })).concat(n.outs.map(e => ({ y: py(e.b, 'i', e, n), into: true }))) });
+  runs.forEach(r => { r.lo = Math.min(...r.pts.map(q => q.y)); r.hi = Math.max(...r.pts.map(q => q.y)); });
+  const lanes = [];
+  runs.slice().sort((a, b) => (a.hi - a.lo) - (b.hi - b.lo)).forEach(r => {
+    let k = lanes.findIndex(l => l.every(o => o.hi < r.lo - 8 || o.lo > r.hi + 8));
+    if (k < 0) { k = lanes.length; lanes.push([]); }
+    lanes[k].push(r); r.lane = k;
+  });
+  const X0 = PAD + 18 + lanes.length * 14, W = X0 + maxW + PAD;
+  // a group of lines for one item: halos first so crossings read as bridges and tees stay solid
+  const group = (i, ds, extra) => { const pipe = ITEMS[i].liquid ? ' pipe' : '';
+    return `<g class="it" data-i="${i}" style="--c:${lineCol(i)}">${ds.map(d => `<path class="halo${pipe}" d="${d}"/>`).join('')}${ds.map(d => `<path class="run${pipe}" d="${d}"/>`).join('')}${extra || ''}</g>`; };
+  const mark = (liquid, hollow, x, yy) => liquid ? `<circle class="jn" cx="${x}" cy="${yy}" r="5"/>` : `<rect class="${hollow ? 'mg' : 'sp'}" x="${x - 5}" y="${yy - 5}" width="10" height="10"/>`;
+  let svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="Floor plan of the build with splitters, mergers and junctions placed">`;
+  for (const r of runs.slice().sort((a, b) => b.lane - a.lane)) {
+    const x = X0 - 16 - r.lane * 14, ds = [`M${x},${r.lo} V${r.hi}`];
+    let extra = '';
+    for (const q of r.pts) {
+      ds.push(`M${x},${q.y} H${q.into ? X0 - 7 : X0}`);
+      if (q.into) extra += `<path class="arr" d="M${X0 - 9},${q.y - 5} L${X0},${q.y} L${X0 - 9},${q.y + 5} Z"/>`;
+      if (r.pts.length > 2 && q.y > r.lo && q.y < r.hi) extra += `<circle class="jn" cx="${x}" cy="${q.y}" r="5"/>`;
+    }
+    svg += group(r.item, ds, extra);
+  }
+  let stepNo = 0; const order = [];
+  for (const n of blocks) {
+    if (n.kind !== 'rec') {
+      const nm = n.item === POWER ? 'Power grid' : ITEMS[n.item].name, rate = `${fmt(n.amt)}${unit(n.item)}`;
+      const lines = n.kind === 'dev' ? [n.dev, `${cut(nm, 18)} ${rate}`].concat(n.dev === 'Smart splitter' ? ['leftover set to Overflow'] : [])
+        : [cut(nm, 22), `${rate} · ${n.kind === 'src' ? 'input' : n.kind === 'out' ? 'output' : 'leftover'}`];
+      svg += `<g class="n n-${n.kind}"><rect class="n-box" x="${X0}" y="${n.y0}" width="${BW}" height="${n.h}" rx="${n.kind === 'dev' ? 10 : 2}"/>` +
+        lines.map((t, k) => `<text class="${k ? 't3' : 't1'}" x="${X0 + 12}" y="${n.y0 + n.h / 2 - (lines.length - 1) * 8 + 5 + k * 16}">${esc(t)}</text>`).join('') + '</g>';
+      continue;
+    }
+    const s = n.step, N = s.n; order.push(s); stepNo++;
+    const clock = s.clockText.split(', or ')[0];
+    svg += `<rect class="mod" x="${X0}" y="${n.y0}" width="${n.w}" height="${n.h}"/>
+      <text class="t1" x="${X0 + 10}" y="${n.y0 + 19}">${stepNo} · ${N}× ${esc(s.r.bld)} <tspan class="t2">${esc(s.r.name)} · ${clock}${s.r.amp ? ' · output doubled with Somersloops' : ''}${s.r.gen ? ' · ' + fmt(s.r.outs[0][1] * s.x) + ' MW' : ''}</tspan></text>`;
+    const bx = k => X0 + MX + k * PITCH;
+    const side = (list, ys, isIn) => list.forEach((q, j) => {
+      const yy = ys[j], liquid = ITEMS[q[0]].liquid, xk = k => bx(k) + MW * (j + 1) / (list.length + 1), edge = isIn ? n.my : n.my + MH;
+      const ds = [`M${X0},${yy} H${xk(N - 1)} V${edge}`];
+      let extra = '';
+      for (let k = 0; k < N - 1; k++) { ds.push(`M${xk(k)},${yy} V${edge}`); extra += mark(liquid, !isIn, xk(k), yy); }
+      extra += `<text class="lbl" x="${X0 + 10}" y="${yy - 8}">${esc(cut(ITEMS[q[0]].name, 16))} ${fmt(q[1] * s.x)} · ${belt(q[0], q[1] * s.x)}</text>`;
+      svg += group(q[0], ds, extra);
+    });
+    // far lanes first, so the lanes nearest the buildings are drawn last and bridge over the others' drops
+    side(n.insQ, n.insY, true); side(n.outsQ.slice().reverse(), n.outsY.slice().reverse(), false);
+    for (let k = 0; k < N; k++) svg += `<rect class="n-box" x="${bx(k)}" y="${n.my}" width="${MW}" height="${MH}" rx="2"/><text class="t3" x="${bx(k) + MW / 2}" y="${n.my + MH / 2 + 4}" text-anchor="middle">${k + 1}</text>`;
+  }
+  return { svg: svg + '</svg>', order };
+}
+
+// ---------- sheet ----------
+const BELTS = [60, 120, 270, 480, 780, 1200], PIPES = [300, 600];
+// smallest belt or pipe tier that carries v per minute, within what the player has; several side by side if one is not enough
+function belt(i, v, short) {
+  if (i === POWER) return '';
+  const liquid = ITEMS[i].liquid, caps = liquid ? PIPES : BELTS;
+  let k = caps.findIndex(c => v <= c + 1e-6), n = 1;
+  if (k < 0) { k = caps.length - 1; n = Math.ceil(v / caps[k] - 1e-6); }
+  const kind = liquid ? 'pipe' : 'belt';
+  return short ? `${n > 1 ? n + '× ' : ''}Mk.${k + 1}${liquid ? ' pipe' : ''}` : `${n > 1 ? n + '× ' : ''}Mk.${k + 1} ${kind}${n > 1 ? 's' : ''}`;
+}
+let lastPlan = null, lastOrder = [];
+function renderSheet() {
+  const p = RESULTS.find(r => r.target === S.target);
+  lastPlan = p || null;
+  // show the water switch only when it changes something: the chosen plan takes water, or water is switched off but could be used
+  const planUsesWater = !!p && p.cons.has(WATER);
+  $('water-wrap').hidden = !(S.inputs.some(r => r.item === WATER) || (waterReach && (planUsesWater || !S.waterFree)));
+  if (!p) { $('sheet').innerHTML = '<div class="sec empty">Add an input above, then pick something to make. The build plan is drawn here.</div>'; return; }
+  const supply = supplyMap(), isP = p.target === POWER, name = isP ? 'Power' : ITEMS[p.target].name;
+  const { svg, order } = drawLayout(p);
+  lastOrder = order;
+  const nb = p.steps.reduce((a, s) => a + s.n, 0);
+  const inTxt = [...supply].map(([i, v]) => `${ITEMS[i].name} ${fmt(v)}${unit(i)}`).join(' + ');
+  const io = (list, x) => `<div class="io">${list.map(q => `<span><b>${fmt(q[1] * x)}</b> ${esc(q[0] === POWER ? 'MW' : ITEMS[q[0]].name)}${q[0] === POWER ? '' : ` <i class="belt">${belt(q[0], q[1] * x)}</i>`}</span>`).join('')}</div>`;
+  const rows = order.map((s, k) => {
+    const main = s.r.outs[0];
+    return `<tr><td class="num">${k + 1}</td><td><span class="cnt">${s.n}×</span> ${esc(s.r.bld)}<div class="dim">${s.clockText}${s.r.amp ? `<br>output doubled, ${s.r.amp} Somersloop${s.r.amp > 1 ? 's' : ''} each` : ''}</div></td>
+      <td>${esc(s.r.name)}${s.r.alt ? ' <span class="dim">alt</span>' : ''}</td>
+      <td>${io(s.r.ins, s.x)}</td><td>${io(s.r.outs, s.x)}</td><td class="num">${s.r.gen ? '+' + fmt(s.r.outs[0][1] * s.x) : fmt(s.mw)} MW</td></tr>`;
+  }).join('');
+  const left = [...supply].map(([i, v]) => [i, v - (p.used.get(i) || 0)]);
+  const leftChips = left.map(([i, v]) => v > 1e-4 ? `<span class="chip warn">${esc(ITEMS[i].name)} <b>${fmt(v)}${unit(i)}</b> unused</span>` : `<span class="chip ok">${esc(ITEMS[i].name)} fully used</span>`).join('');
+  const waterUse = S.waterFree && p.used.get(WATER) ? `<span class="chip">Water needed <b>${fmt(p.used.get(WATER))} m³/min</b> · ${Math.ceil(p.used.get(WATER) / 120 - 1e-6)} Water Extractors</span>` : '';
+  const by = [...p.surplus].filter(([i]) => i !== p.target && i !== POWER);
+  const byChips = by.map(([i, v]) => `<span class="chip${ITEMS[i].liquid ? ' warn' : ''}">${esc(ITEMS[i].name)} <b>${fmt(v)}${unit(i)}</b></span>`).join('');
+  const powerTile = isP ? `<div class="tile"><div class="lbl">Generated / used</div><div class="big">${fmt(p.powerGen)} <small>/ ${fmt(p.powerUse)} MW</small></div></div>`
+    : `<div class="tile"><div class="lbl">Power draw</div><div class="big">${fmt(p.powerUse)} <small>MW</small></div></div>`;
+  $('sheet').innerHTML = `
+    <div class="titleblock">
+      <div><div class="k">Build plan for</div><div class="v">${esc(name)}</div></div>
+      <div><div class="k">From</div><div class="v small">${esc(inTxt)}${S.waterFree ? ' + water' : ''}<br>${S.useAlts ? 'alternate recipes allowed' : 'standard recipes only'}</div></div>
+      <div><button type="button" class="primary" id="copy">Copy plan</button></div>
+    </div>
+    <div class="tiles">
+      <div class="tile"><div class="lbl">${isP ? 'Net power' : 'Maximum output'}</div><div class="big">${fmt(p.rate)} <small>${unit(p.target).replace('/', 'per ').trim()}</small></div></div>
+      <div class="tile"><div class="lbl">Buildings</div><div class="big">${nb}</div></div>
+      ${powerTile}
+      ${p.shards || p.sloops ? `<div class="tile"><div class="lbl">Boosts used</div><div class="big">${p.shards} <small>shards</small> ${p.sloops} <small>sloops</small></div></div>` : ''}
+      ${pts(p.target) ? `<div class="tile"><div class="lbl">Sink value</div><div class="big">${fmt(p.rate * pts(p.target))} <small>pts/min</small></div></div>` : ''}
+    </div>
+    <div class="sec"><h3>Layout</h3><div class="diagram" id="diagram">${svg}</div>
+      <div class="legend"><span><svg width="14" height="14"><rect class="sp" x="2" y="2" width="10" height="10"/></svg> splitter</span>
+        <span><svg width="14" height="14"><rect class="mg" x="2" y="2" width="10" height="10"/></svg> merger</span>
+        <span><svg width="14" height="14"><circle class="jn" cx="7" cy="7" r="5"/></svg> pipe junction</span>
+        <span><svg width="26" height="14"><path class="run" d="M1,7 H25"/></svg> belt</span>
+        <span><svg width="26" height="14"><path class="run pipe" d="M1,7 H25"/></svg> pipe</span>
+        <span>numbered boxes are buildings · step numbers match the build list</span></div>
+      <p class="note">Each step is a row of buildings. Its inputs run along the top and drop into every building; its outputs are collected along the bottom and leave to the left. The lines in the left margin carry each product to the step that uses it, and the arrow shows where it enters. Thick lines are pipes and thin lines are belts; where two lines cross with a gap they are not connected. Hover a line to trace one item. A line that needs more than one belt or pipe is drawn once and labelled with the count.</p></div>
+    <div class="sec"><h3>Build list</h3><div class="tbl-wrap"><table>
+      <thead><tr><th class="num">#</th><th>Build</th><th>Recipe</th><th>Takes in / min · carried by</th><th>Puts out / min · carried by</th><th class="num">Power</th></tr></thead>
+      <tbody>${rows}</tbody></table></div></div>
+    <div class="sec"><h3>Inputs</h3><div class="chips">${leftChips}${waterUse}</div>
+      ${by.length ? `<h3 style="margin-top:14px">Byproducts</h3><div class="chips">${byChips}</div>
+      <p class="note">Byproducts are left over at this output level. Sink the solid ones. A fluid byproduct stops the line when its pipe fills, so burn it, package it, or pick a target that uses it.</p>` : ''}</div>`;
+  $('copy').onclick = copyPlan;
+  const d = $('diagram');
+  const trace = id => d.querySelectorAll('.it').forEach(e => e.classList.toggle('dim', id != null && e.dataset.i !== id));
+  d.onmouseover = e => { const t = e.target.closest('.it'); trace(t ? t.dataset.i : null); };
+  d.onmouseleave = () => trace(null);
+}
+function copyPlan() {
+  const p = lastPlan; if (!p) return;
+  const nm = p.target === POWER ? 'Power' : ITEMS[p.target].name;
+  let t = `${nm}: ${fmt(p.rate)}${unit(p.target)}\nFrom: ${[...supplyMap()].map(([i, v]) => `${ITEMS[i].name} ${fmt(v)}${unit(i)}`).join(' + ')}\n\n`;
+  lastOrder.forEach((s, k) => {
+    t += `${k + 1}. ${s.n}x ${s.r.bld} (${s.clockText.split(', or ')[0]})${s.r.amp ? ` + ${s.r.amp} Somersloops each` : ''} - ${s.r.name}\n   in:  ${s.r.ins.map(q => `${fmt(q[1] * s.x)} ${ITEMS[q[0]].name} (${belt(q[0], q[1] * s.x)})`).join(', ')}\n   out: ${s.r.outs.map(q => q[0] === POWER ? `${fmt(q[1] * s.x)} MW` : `${fmt(q[1] * s.x)} ${ITEMS[q[0]].name} (${belt(q[0], q[1] * s.x)})`).join(', ')}\n`;
+  });
+  t += `\nPower use: ${fmt(p.powerUse)} MW`;
+  const b = $('copy');
+  navigator.clipboard.writeText(t).then(() => { b.textContent = 'Copied'; }, () => { b.textContent = 'Copy blocked'; });
+  setTimeout(() => { b.textContent = 'Copy plan'; }, 1600);
+}
+
+// ---------- boot ----------
+function start(snap) {
+  let saved = snap && snap.inputs ? snap : null;
+  if (!saved) { try { saved = JSON.parse(localStorage.getItem(KEY)); } catch (e) {} }
+  if (saved && Array.isArray(saved.inputs)) {
+    saved.inputs = saved.inputs.filter(r => ITEMS[r.item] && r.item !== POWER);
+    if (!saved.rev) { saved.useAlts = false; saved.rev = 2; }   // alternates became off by default in rev 2
+    S = Object.assign({}, DEFAULT, saved);
+  }
+  else S.target = ITEMS.findIndex(i => i.name === 'Plastic');
+  renderInputs(); renderAlts(); recompute();
+}
+window.claude?.hot?.snapshot?.(() => S);
+window.claude?.hot?.ready ? window.claude.hot.ready(start) : start(window.claude?.hot?.data ?? {});
+</script>
+</body>
+</html>
