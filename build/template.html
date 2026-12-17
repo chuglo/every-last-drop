@@ -147,9 +147,12 @@ svg .arr, svg .sp, svg .jn { fill: currentColor; }
 svg .mg { fill: var(--paper); stroke: currentColor; stroke-width: 2; }
 svg .lbl { font-family: var(--mono); font-size: 11px; fill: var(--c); }
 svg .it.dim { opacity: .12; }
-.legend { display: flex; flex-wrap: wrap; gap: 6px 18px; margin-top: 8px; font-size: 13px; color: var(--ink); }
-.legend span { display: inline-flex; align-items: center; gap: 5px; }
-.legend svg { color: var(--ink); }
+.key { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); border: 1px solid var(--line); margin-top: 10px; }
+.key > div { padding: 10px 14px; border-right: 1px solid var(--line); margin-right: -1px; }
+.key h4 { margin: 0 0 6px; font-family: var(--display); text-transform: uppercase; letter-spacing: .1em; font-size: 12px; font-weight: 600; color: var(--muted); }
+.key ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
+.key li { display: flex; align-items: center; gap: 10px; }
+.key .sw { flex: none; color: var(--ink); }
 .tbl-wrap { overflow-x: auto; }
 table { border-collapse: collapse; width: 100%; min-width: 760px; }
 th { font-family: var(--display); text-transform: uppercase; letter-spacing: .08em; font-size: 13px; color: var(--muted); text-align: left; font-weight: 600; }
@@ -659,15 +662,25 @@ function renderSheet() {
       ${pts(p.target) ? `<div class="tile"><div class="lbl">Sink value</div><div class="big">${fmt(p.rate * pts(p.target))} <small>pts/min</small></div></div>` : ''}
     </div>
     <div class="sec"><h3>Layout</h3><div class="diagram" id="diagram">${svg}</div>
-      <div class="legend"><span><svg width="14" height="14"><rect class="sp" x="2" y="2" width="10" height="10"/></svg> splitter</span>
-        <span><svg width="14" height="14"><rect class="mg" x="2" y="2" width="10" height="10"/></svg> merger</span>
-        <span><svg width="14" height="14"><circle class="jn" cx="7" cy="7" r="5"/></svg> pipe junction</span>
-        <span><svg width="26" height="14"><path class="run" d="M1,7 H25"/></svg> belt</span>
-        <span><svg width="26" height="14"><path class="run pipe" d="M1,7 H25"/></svg> pipe</span>
-        <span><svg width="26" height="14" class="multi"><path class="run" d="M1,7 H25"/><path class="split" d="M1,7 H25"/></svg> two or more side by side</span>
-        <span><svg width="26" height="14" class="ret"><path class="run" d="M1,7 H25"/></svg> returns to an earlier step</span>
-        <span><svg width="14" height="14"><rect x="1" y="1" width="12" height="12" fill="none" stroke="currentColor" opacity=".5"/></svg> one foundation (8 m)</span></div>
-      <p class="note">Read it left to right. Each panel is one step, numbered as in the build list, with its buildings drawn to scale. Inputs enter on the left and run along the top of each row, with a splitter or junction at every building; outputs are collected along the bottom and leave on the right. Long steps are folded into rows, and a step is given enough rows that each row needs only one belt or pipe per item. Where lines cross with a gap they are not connected. Hover a line to trace one item and see its rate.</p></div>
+      <div class="key" aria-label="Key">
+        <div><h4>Lines</h4><ul>
+          <li><svg class="sw" width="30" height="14" aria-hidden="true"><path class="run" d="M1,7 H29"/></svg>Belt</li>
+          <li><svg class="sw" width="30" height="14" aria-hidden="true"><path class="run pipe" d="M1,7 H29"/></svg>Pipe</li>
+          <li><svg class="sw" width="30" height="14" aria-hidden="true"><g class="multi"><path class="run" d="M1,7 H29"/><path class="split" d="M1,7 H29"/></g></svg>Two or more in parallel</li>
+          <li><svg class="sw" width="30" height="14" aria-hidden="true"><g class="ret"><path class="run" d="M1,7 H29"/></g></svg>Return to an earlier step</li>
+        </ul></div>
+        <div><h4>Fittings</h4><ul>
+          <li><svg class="sw" width="30" height="14" aria-hidden="true"><path class="run" d="M1,7 H29"/><rect class="sp" x="10.5" y="2.5" width="9" height="9"/></svg>Splitter</li>
+          <li><svg class="sw" width="30" height="14" aria-hidden="true"><path class="run" d="M1,7 H29"/><rect class="mg" x="10.5" y="2.5" width="9" height="9"/></svg>Merger</li>
+          <li><svg class="sw" width="30" height="14" aria-hidden="true"><path class="run pipe" d="M1,7 H29"/><circle class="jn" cx="15" cy="7" r="4.5"/></svg>Pipe junction</li>
+        </ul></div>
+        <div><h4>Floor</h4><ul>
+          <li><svg class="sw" width="30" height="14" aria-hidden="true"><rect class="bld" x="8" y="1" width="14" height="12" rx="1"/></svg>Building, numbered within its step</li>
+          <li><svg class="sw" width="30" height="14" aria-hidden="true"><rect class="bld amp" x="8" y="1.5" width="14" height="11" rx="1"/></svg>Building with Somersloops</li>
+          <li><svg class="sw" width="30" height="14" aria-hidden="true"><path class="gridl" d="M9,1 H21 V13 H9 Z"/></svg>One foundation, 8 m</li>
+        </ul></div>
+      </div>
+      <p class="note">Flow runs left to right. Step numbers match the build list. Hover a line to trace one item.</p></div>
     <div class="sec"><h3>Build list</h3><div class="tbl-wrap"><table>
       <thead><tr><th class="num">#</th><th>Build</th><th>Recipe</th><th>Takes in / min · carried by</th><th>Puts out / min · carried by</th><th class="num">Power</th></tr></thead>
       <tbody>${rows}</tbody></table></div></div>
