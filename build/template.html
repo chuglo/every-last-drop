@@ -146,7 +146,8 @@ svg .halo { fill: none; stroke: var(--paper); stroke-width: 8; }
 svg .halo.pipe { stroke-width: 12; }
 svg .arr, svg .sp, svg .jn { fill: currentColor; }
 svg .mg { fill: var(--paper); stroke: currentColor; stroke-width: 2; }
-svg .lbl { font-family: var(--mono); font-size: 11px; fill: var(--c); }
+svg .tag { font-family: var(--display); font-size: 12px; font-weight: 600; letter-spacing: .1em; text-transform: uppercase; fill: var(--muted); }
+svg .rate { font-family: var(--mono); font-size: 11px; fill: var(--ink); }
 svg .it.dim { opacity: .12; }
 .key { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); border: 1px solid var(--line); margin-top: 10px; }
 .key > div { padding: 10px 14px; border-right: 1px solid var(--line); margin-right: -1px; }
@@ -457,10 +458,12 @@ function sizeStep(n) {
   m.bTop = r => m.rowTop(r) + kin * LN + 12;
   m.outY = (r, j) => m.bTop(r) + bh + 12 + j * LN + 7;
   m.count = r => Math.min(per, N - r * per);
-  // header lines: what comes in and goes out, with the belt or pipe for the whole step and for one row
-  m.labels = ins.map(q => ['in ', q]).concat(outs.map(q => ['out', q])).map(([dir, q]) => { const f = q[1] * s.x, rowF = f / N * per;
-    return { i: q[0], text: `${dir} ${cut(ITEMS[q[0]].name, 22)} ${fmt(f)} · ${belt(q[0], f)}${rows > 1 && belt(q[0], rowF) !== belt(q[0], f) ? ' · ' + belt(q[0], rowF) + ' per row' : ''}` }; });
-  const textW = Math.max(26 + (String(N).length + s.r.bld.length) * 9.5 + Math.min(30, s.r.name.length) * 6.6, ...m.labels.map(l => l.text.length * 6.7 + 20));
+  // header table: what comes in and goes out, its rate, and the belt or pipe for the whole step and for one row
+  m.labels = ins.map(q => ['in', q]).concat(outs.map(q => ['out', q])).map(([dir, q], k, all) => { const f = q[1] * s.x, rowF = f / N * per;
+    return { i: q[0], dir: k === 0 || all[k - 1][0] !== dir ? dir : '', name: cut(ITEMS[q[0]].name, 24), rate: fmt(f) + unit(q[0]),
+      tier: belt(q[0], f) + (rows > 1 && belt(q[0], rowF) !== belt(q[0], f) ? ', ' + belt(q[0], rowF, true) + ' per row' : '') }; });
+  m.nameW = Math.max(...m.labels.map(l => l.name.length * 6.3), 0); m.rateW = Math.max(...m.labels.map(l => l.rate.length * 6.7), 0);
+  const textW = Math.max(26 + (String(N).length + s.r.bld.length) * 9.5 + Math.min(30, s.r.name.length) * 6.6, 78 + m.nameW + 10 + m.rateW + 12 + Math.max(...m.labels.map(l => l.tier.length * 6.7), 0) + 12);
   n.m = m; n.w = Math.max(300, GL + bodyW + GR, textW); n.h = m.rowTop(rows - 1) + rowH + 10;
   n.inP = new Map(ins.map((q, j) => [q[0], m.inY(0, j)])); n.outP = new Map(outs.map((q, j) => [q[0], m.outY(0, j)]));
   m.foot = `${Math.ceil((bodyW / SCALE + 8) / 8)} × ${Math.ceil((rows * (rowH + 18)) / SCALE / 8)}`;
@@ -473,7 +476,10 @@ function drawStep(n, no) {
   let o = `<rect class="mod" x="${X}" y="${Y}" width="${n.w}" height="${n.h}"/><rect class="gridbg" x="${X + m.GL - 8}" y="${Y + m.head - 6}" width="${m.bodyW + 16}" height="${n.h - m.head}"/>
     <text class="t1" x="${X + 10}" y="${Y + 20}">${no} · ${N}× ${esc(s.r.bld)} <tspan class="t2">${esc(cut(s.r.name, 30))}</tspan></text>
     <text class="t3" x="${X + 10}" y="${Y + 36}">${s.clockText.split(', or ')[0]}${s.r.amp ? ' · doubled by Somersloops' : ''}${s.r.gen ? ' · ' + fmt(s.r.outs[0][1] * s.x) + ' MW' : ''} · about ${m.foot} foundations</text>`;
-  m.labels.forEach((l, k) => { o += `<text class="lbl" style="--c:${lineCol(l.i)}" x="${X + 10}" y="${Y + 52 + 16 * k}">${esc(l.text)}</text>`; });
+  m.labels.forEach((l, k) => { const y = Y + 53 + 16 * k, xr = X + 78 + m.nameW + 10 + m.rateW;
+    o += (l.dir ? `<text class="tag" x="${X + 10}" y="${y}">${l.dir}</text>` : '') +
+      `<g class="it" data-i="${l.i}" style="--c:${lineCol(l.i)}"><path class="run${ITEMS[l.i].liquid ? ' pipe' : ''}" d="M${X + 40},${y - 4} H${X + 68}"/></g>
+      <text class="t2" x="${X + 78}" y="${y}">${esc(l.name)}</text><text class="rate" x="${xr}" y="${y}" text-anchor="end">${l.rate}</text><text class="t3" x="${xr + 12}" y="${y}">${l.tier}</text>`; });
   m.ins.forEach((q, j) => {
     const i = q[0], f = q[1] * s.x, liquid = ITEMS[i].liquid, multi = f > capOf(i) + 1e-6, xh = X + 8 + j * LN, px = k => bx(k) + m.bw * (j + 1) / (m.kin + 1);
     const trunk = [`M${X},${Y + m.inY(0, j)} H${xh}`]; let tx = '';
