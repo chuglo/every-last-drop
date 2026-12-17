@@ -2,6 +2,9 @@
 import json, sys
 d = json.load(open(sys.argv[1]))
 R = [r for r in d['recipes'].values() if r['inMachine'] and r['producedIn']]
+# Alternates whose in-game name has no 'Alternate:' prefix, so the source dump does not flag them
+for r in R:
+    if r['name'] in ('Pure Aluminum Ingot',): r['alternate'] = True
 R.sort(key=lambda r: (r['alternate'], r['name']))
 raw = [r['item'] for r in d['resources'].values()]
 ids = []
