@@ -193,6 +193,10 @@ footer { color: var(--muted); font-size: 12px; }
       <label class="check"><input type="checkbox" id="use-alts"> Use alternate recipes</label>
       <label class="check">Power Shards to use <input type="number" id="shards" min="0" step="1"></label>
       <label class="check">Somersloops to use <input type="number" id="sloops" min="0" step="1"></label>
+      <label class="check">Best belt you have <select id="max-belt">
+        <option value="1">Mk.1 · 60/min</option><option value="2">Mk.2 · 120/min</option><option value="3">Mk.3 · 270/min</option>
+        <option value="4">Mk.4 · 480/min</option><option value="5">Mk.5 · 780/min</option><option value="6">Mk.6 · 1,200/min</option></select></label>
+      <label class="check">Best pipe <select id="max-pipe"><option value="1">Mk.1 · 300 m³/min</option><option value="2">Mk.2 · 600 m³/min</option></select></label>
     </div>
     <details class="alts" id="alts">
       <summary id="alts-sum">Choose which alternate recipes you have unlocked</summary>
@@ -437,7 +441,7 @@ function planOnce(supply, free, allowed, target, M, budget) {
 // ---------- state ----------
 const KEY = 'sfplan.v1';
 const DEFAULT = { inputs: [],
-  waterFree: true, useAlts: false, off: [], target: null, sort: 'pts', rev: 2, shards: 0, sloops: 0 };
+  waterFree: true, useAlts: false, off: [], target: null, sort: 'pts', rev: 2, shards: 0, sloops: 0, maxBelt: 6, maxPipe: 2 };
 let S = JSON.parse(JSON.stringify(DEFAULT));
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -486,7 +490,7 @@ function renderInputs() {
       <span class="rate" id="in-out-${k}">${fmt(inputRate(r))}${unit(r.item)}</span>
       <button type="button" class="x" data-k="${k}" data-f="del" aria-label="Remove input">✕</button></div>`;
   }).join('') || '<div class="empty">Add an input to start.</div>';
-  $('water-free').checked = S.waterFree; $('use-alts').checked = S.useAlts; $('sort').value = S.sort; $('shards').value = S.shards; $('sloops').value = S.sloops;
+  $('water-free').checked = S.waterFree; $('use-alts').checked = S.useAlts; $('sort').value = S.sort; $('shards').value = S.shards; $('sloops').value = S.sloops; $('max-belt').value = S.maxBelt; $('max-pipe').value = S.maxPipe;
 }
 $('in-rows').addEventListener('change', e => {
   const t = e.target, k = +t.dataset.k, f = t.dataset.f; if (!f) return;
@@ -509,6 +513,8 @@ $('water-free').onchange = e => { S.waterFree = e.target.checked; recompute(); }
 $('use-alts').onchange = e => { S.useAlts = e.target.checked; renderAlts(); recompute(); };
 $('shards').onchange = e => { S.shards = Math.max(0, Math.floor(+e.target.value || 0)); e.target.value = S.shards; recompute(); };
 $('sloops').onchange = e => { S.sloops = Math.max(0, Math.floor(+e.target.value || 0)); e.target.value = S.sloops; recompute(); };
+$('max-belt').onchange = e => { S.maxBelt = +e.target.value; save(); renderSheet(); };
+$('max-pipe').onchange = e => { S.maxPipe = +e.target.value; save(); renderSheet(); };
 $('sort').onchange = e => { S.sort = e.target.value; save(); renderTargets(); };
 $('t-q').oninput = renderTargets;
 
@@ -633,14 +639,15 @@ const lineCol = i => `hsl(${(i * 47) % 360} 62% var(--wl))`;
 // Approximate building footprints in metres: width along the row, depth from input side to output side.
 const SIZE = { Constructor: [8, 10], Smelter: [6, 9], Assembler: [10, 15], Foundry: [10, 9], Manufacturer: [18, 20], Refinery: [10, 20], Blender: [18, 16], Packager: [8, 8],
   Converter: [16, 16], 'Particle Accelerator': [24, 38], 'Quantum Encoder': [22, 48], 'Coal-Powered Generator': [10, 26], 'Fuel-Powered Generator': [20, 20], 'Nuclear Power Plant': [36, 43] };
-const capOf = i => ITEMS[i].liquid ? PIPES[PIPES.length - 1] : BELTS[BELTS.length - 1];
+// Everything is built with the player's best belt and pipe; what matters is how many lines a flow needs.
+const capOf = i => ITEMS[i].liquid ? PIPES[(S.maxPipe || 2) - 1] : BELTS[(S.maxBelt || 6) - 1];
 
 // One group of lines for one item. Halos go first so crossings read as bridges and tees stay solid.
 // multi = more than one belt or pipe side by side, drawn as a double line.
 function lineGroup(i, f, ds, extra, o) {
   o = o || {};
   const pipe = ITEMS[i].liquid ? ' pipe' : '', cls = (o.multi ? ' multi' : '') + (o.ret ? ' ret' : '');
-  return `<g class="it${cls}" data-i="${i}" style="--c:${lineCol(i)}"><title>${esc(ITEMS[i].name)} ${fmt(f)}${unit(i)} · ${belt(i, f)}</title>` +
+  return `<g class="it${cls}" data-i="${i}" style="--c:${lineCol(i)}"><title>${esc(ITEMS[i].name)} ${fmt(f)}${unit(i)}${belt(i, f) ? ' · ' + belt(i, f) : ''}</title>` +
     ds.map(d => `<path class="halo${pipe}" d="${d}"/>`).join('') + ds.map(d => `<path class="run${pipe}" d="${d}"/>`).join('') +
     (o.multi ? ds.map(d => `<path class="split" d="${d}"/>`).join('') : '') + (extra || '') + '</g>';
 }
@@ -668,7 +675,7 @@ function sizeStep(n) {
   // header table: what comes in and goes out, its rate, and the belt or pipe for the whole step and for one row
   m.labels = ins.map(q => ['in', q]).concat(outs.map(q => ['out', q])).map(([dir, q], k, all) => { const f = q[1] * s.x, rowF = f / N * per;
     return { i: q[0], dir: k === 0 || all[k - 1][0] !== dir ? dir : '', name: cut(ITEMS[q[0]].name, 24), rate: fmt(f) + unit(q[0]),
-      tier: belt(q[0], f) + (rows > 1 && belt(q[0], rowF) !== belt(q[0], f) ? ', ' + belt(q[0], rowF, true) + ' per row' : '') }; });
+      tier: belt(q[0], f) }; });
   m.nameW = Math.max(...m.labels.map(l => l.name.length * 6.3), 0); m.rateW = Math.max(...m.labels.map(l => l.rate.length * 6.7), 0);
   const textW = Math.max(26 + (String(N).length + s.r.bld.length) * 9.5 + Math.min(30, s.r.name.length) * 6.6, 78 + m.nameW + 10 + m.rateW + 12 + Math.max(...m.labels.map(l => l.tier.length * 6.7), 0) + 12);
   n.m = m; n.w = Math.max(300, GL + bodyW + GR, textW); n.h = m.rowTop(rows - 1) + rowH + 10;
@@ -827,13 +834,10 @@ function drawLayout(p) {
 // ---------- sheet ----------
 const BELTS = [60, 120, 270, 480, 780, 1200], PIPES = [300, 600];
 // smallest belt or pipe tier that carries v per minute, within what the player has; several side by side if one is not enough
-function belt(i, v, short) {
+function belt(i, v) {
   if (i === POWER) return '';
-  const liquid = ITEMS[i].liquid, caps = liquid ? PIPES : BELTS;
-  let k = caps.findIndex(c => v <= c + 1e-6), n = 1;
-  if (k < 0) { k = caps.length - 1; n = Math.ceil(v / caps[k] - 1e-6); }
-  const kind = liquid ? 'pipe' : 'belt';
-  return short ? `${n > 1 ? n + '× ' : ''}Mk.${k + 1}${liquid ? ' pipe' : ''}` : `${n > 1 ? n + '× ' : ''}Mk.${k + 1} ${kind}${n > 1 ? 's' : ''}`;
+  const n = Math.ceil(v / capOf(i) - 1e-6);
+  return n > 1 ? `${n} ${ITEMS[i].liquid ? 'pipes' : 'belts'}` : '';
 }
 let lastPlan = null, lastOrder = [];
 function renderSheet() {
@@ -848,7 +852,7 @@ function renderSheet() {
   lastOrder = order;
   const nb = p.steps.reduce((a, s) => a + s.n, 0);
   const inTxt = [...supply].map(([i, v]) => `${ITEMS[i].name} ${fmt(v)}${unit(i)}`).join(' + ');
-  const io = (list, x) => `<div class="io">${list.map(q => `<span><b>${fmt(q[1] * x)}</b> ${esc(q[0] === POWER ? 'MW' : ITEMS[q[0]].name)}${q[0] === POWER ? '' : ` <i class="belt">${belt(q[0], q[1] * x)}</i>`}</span>`).join('')}</div>`;
+  const io = (list, x) => `<div class="io">${list.map(q => `<span><b>${fmt(q[1] * x)}</b> ${esc(q[0] === POWER ? 'MW' : ITEMS[q[0]].name)}${belt(q[0], q[1] * x) ? ` <i class="belt">${belt(q[0], q[1] * x)}</i>` : ''}</span>`).join('')}</div>`;
   const rows = order.map((s, k) => {
     const main = s.r.outs[0];
     return `<tr><td class="num">${k + 1}</td><td><span class="cnt">${s.n}×</span> ${esc(s.r.bld)}<div class="dim">${s.clockText}${s.r.amp ? `<br>output doubled, ${s.r.amp} Somersloop${s.r.amp > 1 ? 's' : ''} each` : ''}</div></td>
@@ -897,9 +901,9 @@ function renderSheet() {
         </ul></div>
       </div>
       ${vips.length ? `<p class="note"><b>Priority junction:</b> ${vips.map(n => `${fmt(n.recycled)} m³/min of ${esc(ITEMS[n.item].name)} comes back as a byproduct and ${fmt(n.amt - n.recycled)} m³/min is fresh`).join('; ')}. The recycled pipe has to be used up first, or the byproduct backs up and stops the machines that make it. In game this is commonly built by bringing the recycled pipe into the junction from above, so it drains before the fresh supply is drawn.</p>` : ''}
-      <p class="note">Flow runs left to right. Step numbers match the build list. Hover a line to trace one item.</p></div>
+      <p class="note">Built with Mk.${S.maxBelt} belts (${fmt(BELTS[S.maxBelt - 1])}/min) and Mk.${S.maxPipe} pipes (${PIPES[S.maxPipe - 1]} m³/min) throughout; a count such as "2 pipes" marks a flow that needs more than one. Flow runs left to right. Step numbers match the build list. Hover a line to trace one item.</p></div>
     <div class="sec"><h3>Build list</h3><div class="tbl-wrap"><table>
-      <thead><tr><th class="num">#</th><th>Build</th><th>Recipe</th><th>Takes in / min · carried by</th><th>Puts out / min · carried by</th><th class="num">Power</th></tr></thead>
+      <thead><tr><th class="num">#</th><th>Build</th><th>Recipe</th><th>Takes in / min</th><th>Puts out / min</th><th class="num">Power</th></tr></thead>
       <tbody>${rows}</tbody></table></div></div>
     <div class="sec"><h3>Inputs</h3><div class="chips">${leftChips}${waterUse}${recChips}</div>
       ${by.length ? `<h3 style="margin-top:14px">Byproducts</h3><div class="chips">${byChips}</div>
@@ -915,7 +919,7 @@ function copyPlan() {
   const nm = p.target === POWER ? 'Power' : ITEMS[p.target].name;
   let t = `${nm}: ${fmt(p.rate)}${unit(p.target)}\nFrom: ${[...supplyMap()].map(([i, v]) => `${ITEMS[i].name} ${fmt(v)}${unit(i)}`).join(' + ')}\n\n`;
   lastOrder.forEach((s, k) => {
-    t += `${k + 1}. ${s.n}x ${s.r.bld} (${s.clockText.split(', or ')[0]})${s.r.amp ? ` + ${s.r.amp} Somersloops each` : ''} - ${s.r.name}\n   in:  ${s.r.ins.map(q => `${fmt(q[1] * s.x)} ${ITEMS[q[0]].name} (${belt(q[0], q[1] * s.x)})`).join(', ')}\n   out: ${s.r.outs.map(q => q[0] === POWER ? `${fmt(q[1] * s.x)} MW` : `${fmt(q[1] * s.x)} ${ITEMS[q[0]].name} (${belt(q[0], q[1] * s.x)})`).join(', ')}\n`;
+    t += `${k + 1}. ${s.n}x ${s.r.bld} (${s.clockText.split(', or ')[0]})${s.r.amp ? ` + ${s.r.amp} Somersloops each` : ''} - ${s.r.name}\n   in:  ${s.r.ins.map(q => `${fmt(q[1] * s.x)} ${ITEMS[q[0]].name}${belt(q[0], q[1] * s.x) ? ' (' + belt(q[0], q[1] * s.x) + ')' : ''}`).join(', ')}\n   out: ${s.r.outs.map(q => q[0] === POWER ? `${fmt(q[1] * s.x)} MW` : `${fmt(q[1] * s.x)} ${ITEMS[q[0]].name}${belt(q[0], q[1] * s.x) ? ' (' + belt(q[0], q[1] * s.x) + ')' : ''}`).join(', ')}\n`;
   });
   t += `\nPower use: ${fmt(p.powerUse)} MW`;
   const b = $('copy');
