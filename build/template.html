@@ -126,7 +126,18 @@ svg .n-dev .t1 { font-size: 13px; }
 svg .t1 { font-family: var(--display); font-size: 15px; font-weight: 600; letter-spacing: .03em; text-transform: uppercase; }
 svg .t2 { font-size: 11.5px; }
 svg .t3 { font-family: var(--mono); font-size: 11px; fill: var(--muted); }
-svg .mod { fill: none; stroke: var(--line); stroke-dasharray: 3 4; }
+svg .mod { fill: var(--panel); fill-opacity: .45; stroke: var(--line); }
+svg .gridbg { fill: url(#fgrid); }
+svg .gridl { fill: none; stroke: var(--line); stroke-width: 1; opacity: .45; }
+svg .bld { fill: var(--panel); stroke: var(--ink); stroke-width: 1.3; }
+svg .bld.amp { stroke: var(--accent); stroke-width: 2.2; }
+svg .t4 { font-family: var(--mono); font-size: 9px; fill: var(--muted); }
+svg .multi .run { stroke-width: 6; }
+svg .multi .run.pipe { stroke-width: 11; }
+svg .multi .halo { stroke-width: 12; }
+svg .multi .halo.pipe { stroke-width: 17; }
+svg .split { fill: none; stroke: var(--paper); stroke-width: 2; }
+svg .ret .run { stroke-dasharray: 7 4; }
 svg .it { color: var(--c); }
 svg .run { fill: none; stroke: currentColor; stroke-width: 2; stroke-linejoin: round; }
 svg .run.pipe { stroke-width: 5; stroke-opacity: .8; }
@@ -134,7 +145,7 @@ svg .halo { fill: none; stroke: var(--paper); stroke-width: 8; }
 svg .halo.pipe { stroke-width: 11; }
 svg .arr, svg .sp, svg .jn { fill: currentColor; }
 svg .mg { fill: var(--paper); stroke: currentColor; stroke-width: 2; }
-svg .lbl { font-family: var(--mono); font-size: 11px; fill: currentColor; paint-order: stroke; stroke: var(--paper); stroke-width: 3px; }
+svg .lbl { font-family: var(--mono); font-size: 11px; fill: var(--c); }
 svg .it.dim { opacity: .12; }
 .legend { display: flex; flex-wrap: wrap; gap: 6px 18px; margin-top: 8px; font-size: 13px; color: var(--ink); }
 .legend span { display: inline-flex; align-items: center; gap: 5px; }
@@ -404,91 +415,194 @@ function buildGraph(p) {
   }
   return { nodes, edges, layers };
 }
-const PAD = 16;
+const PAD = 16, SCALE = 4, LN = 14;
 const cut = (s, n) => s.length > n ? s.slice(0, n - 1) + '…' : s;
 const lineCol = i => `hsl(${(i * 47) % 360} 62% var(--wl))`;
-// Floor plan: every building drawn, a splitter/merger/junction at each one, belts and pipes routed between steps.
-function drawLayout(p) {
-  const g = buildGraph(p);
-  const isJ = n => n.kind === 'dev' && n.dev === 'Junction';       // pipes just tee together, so no box for them
-  const blocks = g.nodes.filter(n => !isJ(n)).sort((a, b) => a.layer - b.layer || a.pos - b.pos);
-  const MX = 230, MW = 46, MH = 36, PITCH = 62, LANE = 28, BW = 200;
-  let y = PAD, maxW = BW;
-  for (const n of blocks) {
-    n.y0 = y; n.port = new Map();
-    if (n.kind === 'rec') {
-      const s = n.step, solidFirst = (a, b) => ITEMS[a[0]].liquid - ITEMS[b[0]].liquid;
-      // belts sit next to the buildings, pipes on the outside, so the two kinds stay in separate bands
-      n.insQ = s.r.ins.filter(q => q[0] !== POWER).sort((a, b) => -solidFirst(a, b));
-      n.outsQ = s.r.outs.filter(q => q[0] !== POWER).sort(solidFirst);
-      n.insY = n.insQ.map((q, j) => y + 50 + j * LANE);
-      n.my = y + 50 + n.insQ.length * LANE;
-      n.outsY = n.outsQ.map((q, j) => n.my + MH + 34 + j * LANE);
-      n.h = (n.outsQ.length ? n.outsY[n.outsQ.length - 1] + 14 : n.my + MH + 12) - y;
-      n.w = MX + s.n * PITCH;
-      n.insQ.forEach((q, j) => n.port.set('i' + q[0], n.insY[j])); n.outsQ.forEach((q, j) => n.port.set('o' + q[0], n.outsY[j]));
-    } else {
-      const es = n.ins.concat(n.outs).filter(e => e.item !== POWER);
-      n.h = Math.max(n.kind === 'dev' && n.dev === 'Smart splitter' ? 58 : 42, 16 * (es.length + 1)); n.w = BW;
-      es.forEach((e, k) => n.port.set((n.ins.includes(e) ? 'i' : 'o') + e.item + ':' + (n.ins.includes(e) ? e.a.id : e.b.id), y + n.h * (k + 1) / (es.length + 1)));
+// Approximate building footprints in metres: width along the row, depth from input side to output side.
+const SIZE = { Constructor: [8, 10], Smelter: [6, 9], Assembler: [10, 15], Foundry: [10, 9], Manufacturer: [18, 20], Refinery: [10, 20], Blender: [18, 16], Packager: [8, 8],
+  Converter: [16, 16], 'Particle Accelerator': [24, 38], 'Quantum Encoder': [22, 48], 'Coal-Powered Generator': [10, 26], 'Fuel-Powered Generator': [20, 20], 'Nuclear Power Plant': [36, 43] };
+const capOf = i => ITEMS[i].liquid ? PIPES[PIPES.length - 1] : BELTS[BELTS.length - 1];
+
+// One group of lines for one item. Halos go first so crossings read as bridges and tees stay solid.
+// multi = more than one belt or pipe side by side, drawn as a double line.
+function lineGroup(i, f, ds, extra, o) {
+  o = o || {};
+  const pipe = ITEMS[i].liquid ? ' pipe' : '', cls = (o.multi ? ' multi' : '') + (o.ret ? ' ret' : '');
+  return `<g class="it${cls}" data-i="${i}" style="--c:${lineCol(i)}"><title>${esc(ITEMS[i].name)} ${fmt(f)}${unit(i)} · ${belt(i, f)}</title>` +
+    ds.map(d => `<path class="halo${pipe}" d="${d}"/>`).join('') + ds.map(d => `<path class="run${pipe}" d="${d}"/>`).join('') +
+    (o.multi ? ds.map(d => `<path class="split" d="${d}"/>`).join('') : '') + (extra || '') + '</g>';
+}
+const mark = (liquid, hollow, x, y) => liquid ? `<circle class="jn" cx="${x}" cy="${y}" r="4.5"/>` : `<rect class="${hollow ? 'mg' : 'sp'}" x="${x - 4.5}" y="${y - 4.5}" width="9" height="9"/>`;
+const arrowR = (x, y) => `<path class="arr" d="M${x - 8},${y - 4.5} L${x},${y} L${x - 8},${y + 4.5} Z"/>`;
+
+// Size one step: fold its buildings into rows so no row is too long and no row needs more than one belt or pipe per item.
+function sizeStep(n) {
+  const s = n.step, N = s.n, [wm, dm] = SIZE[s.r.bld] || [10, 10];
+  const bw = wm * SCALE, bh = dm * SCALE, pitch = bw + 3 * SCALE;
+  const fluidFirst = (a, b) => ITEMS[b[0]].liquid - ITEMS[a[0]].liquid;
+  const ins = s.r.ins.filter(q => q[0] !== POWER).sort(fluidFirst), outs = s.r.outs.filter(q => q[0] !== POWER).sort((a, b) => -fluidFirst(a, b));
+  let rows = Math.ceil(N / Math.max(2, Math.floor(480 / pitch)));
+  const fits = () => ins.concat(outs).every(q => q[1] * s.x / N * Math.ceil(N / rows) <= capOf(q[0]) + 1e-6);
+  while (rows < N && !fits()) rows++;
+  const per = Math.ceil(N / rows), kin = ins.length, kout = outs.length;
+  const head = 12 + 16 * (2 + kin + kout), bodyW = per * pitch - 3 * SCALE, GL = 14 + kin * LN, GR = 14 + kout * LN;
+  const rowH = kin * LN + 12 + bh + 12 + kout * LN;
+  const m = { ins, outs, rows, per, bw, bh, pitch, kin, kout, head, bodyW, GL, GR, rowH };
+  m.rowTop = r => head + r * (rowH + 18);
+  m.inY = (r, j) => m.rowTop(r) + j * LN + 7;
+  m.bTop = r => m.rowTop(r) + kin * LN + 12;
+  m.outY = (r, j) => m.bTop(r) + bh + 12 + j * LN + 7;
+  m.count = r => Math.min(per, N - r * per);
+  // header lines: what comes in and goes out, with the belt or pipe for the whole step and for one row
+  m.labels = ins.map(q => ['in ', q]).concat(outs.map(q => ['out', q])).map(([dir, q]) => { const f = q[1] * s.x, rowF = f / N * per;
+    return { i: q[0], text: `${dir} ${cut(ITEMS[q[0]].name, 22)} ${fmt(f)} · ${belt(q[0], f)}${rows > 1 && belt(q[0], rowF) !== belt(q[0], f) ? ' · ' + belt(q[0], rowF) + ' per row' : ''}` }; });
+  const textW = Math.max(26 + (String(N).length + s.r.bld.length) * 9.5 + Math.min(30, s.r.name.length) * 6.6, ...m.labels.map(l => l.text.length * 6.7 + 20));
+  n.m = m; n.w = Math.max(300, GL + bodyW + GR, textW); n.h = m.rowTop(rows - 1) + rowH + 10;
+  n.inP = new Map(ins.map((q, j) => [q[0], m.inY(0, j)])); n.outP = new Map(outs.map((q, j) => [q[0], m.outY(0, j)]));
+  m.foot = `${Math.ceil((bodyW / SCALE + 8) / 8)} × ${Math.ceil((rows * (rowH + 18)) / SCALE / 8)}`;
+}
+
+function drawStep(n, no) {
+  const s = n.step, m = n.m, X = n.x, Y = n.y, N = s.n;
+  const clocks = []; s.groups.forEach(([c, v]) => { for (let k = 0; k < c; k++) clocks.push(v); });
+  const bx = k => X + m.GL + k * m.pitch;
+  let o = `<rect class="mod" x="${X}" y="${Y}" width="${n.w}" height="${n.h}"/><rect class="gridbg" x="${X + m.GL - 8}" y="${Y + m.head - 6}" width="${m.bodyW + 16}" height="${n.h - m.head}"/>
+    <text class="t1" x="${X + 10}" y="${Y + 20}">${no} · ${N}× ${esc(s.r.bld)} <tspan class="t2">${esc(cut(s.r.name, 30))}</tspan></text>
+    <text class="t3" x="${X + 10}" y="${Y + 36}">${s.clockText.split(', or ')[0]}${s.r.amp ? ' · doubled by Somersloops' : ''}${s.r.gen ? ' · ' + fmt(s.r.outs[0][1] * s.x) + ' MW' : ''} · about ${m.foot} foundations</text>`;
+  m.labels.forEach((l, k) => { o += `<text class="lbl" style="--c:${lineCol(l.i)}" x="${X + 10}" y="${Y + 52 + 16 * k}">${esc(l.text)}</text>`; });
+  m.ins.forEach((q, j) => {
+    const i = q[0], f = q[1] * s.x, liquid = ITEMS[i].liquid, multi = f > capOf(i) + 1e-6, xh = X + 8 + j * LN, px = k => bx(k) + m.bw * (j + 1) / (m.kin + 1);
+    const trunk = [`M${X},${Y + m.inY(0, j)} H${xh}`]; let tx = '';
+    if (m.rows > 1) { trunk.push(`M${xh},${Y + m.inY(0, j)} V${Y + m.inY(m.rows - 1, j)}`); if (!multi) for (let r = 0; r < m.rows - 1; r++) tx += mark(liquid, false, xh, Y + m.inY(r, j)); }
+    const ds = []; let ex = '';
+    for (let r = 0; r < m.rows; r++) {
+      const c = m.count(r), ly = Y + m.inY(r, j), top = Y + m.bTop(r);
+      ds.push(`M${xh},${ly} H${px(c - 1)} V${top}`);
+      for (let k = 0; k < c - 1; k++) { ds.push(`M${px(k)},${ly} V${top}`); ex += mark(liquid, false, px(k), ly); }
+      ex += arrowR((xh + px(0)) / 2 + 5, ly);
     }
-    maxW = Math.max(maxW, n.w); y += n.h + 26;
-  }
-  const H = y - 26 + PAD;
-  const py = (n, dir, e, other) => n.kind === 'rec' ? n.port.get(dir + e.item) : n.port.get(dir + e.item + ':' + other.id);
-  // runs in the left margin: one per belt connection, one shared trunk per fluid
-  const runs = [];
-  for (const e of g.edges) if (e.item !== POWER && !isJ(e.a) && !isJ(e.b)) runs.push({ item: e.item, pts: [{ y: py(e.a, 'o', e, e.b) }, { y: py(e.b, 'i', e, e.a), into: true }] });
-  for (const n of g.nodes) if (isJ(n)) runs.push({ item: n.item, pts: n.ins.map(e => ({ y: py(e.a, 'o', e, n) })).concat(n.outs.map(e => ({ y: py(e.b, 'i', e, n), into: true }))) });
-  runs.forEach(r => { r.lo = Math.min(...r.pts.map(q => q.y)); r.hi = Math.max(...r.pts.map(q => q.y)); });
-  const lanes = [];
-  runs.slice().sort((a, b) => (a.hi - a.lo) - (b.hi - b.lo)).forEach(r => {
-    let k = lanes.findIndex(l => l.every(o => o.hi < r.lo - 8 || o.lo > r.hi + 8));
-    if (k < 0) { k = lanes.length; lanes.push([]); }
-    lanes[k].push(r); r.lane = k;
+    o += lineGroup(i, f, trunk, tx, { multi }) + lineGroup(i, f / N * m.per, ds, ex);
   });
-  const X0 = PAD + 18 + lanes.length * 14, W = X0 + maxW + PAD;
-  // a group of lines for one item: halos first so crossings read as bridges and tees stay solid
-  const group = (i, ds, extra) => { const pipe = ITEMS[i].liquid ? ' pipe' : '';
-    return `<g class="it" data-i="${i}" style="--c:${lineCol(i)}">${ds.map(d => `<path class="halo${pipe}" d="${d}"/>`).join('')}${ds.map(d => `<path class="run${pipe}" d="${d}"/>`).join('')}${extra || ''}</g>`; };
-  const mark = (liquid, hollow, x, yy) => liquid ? `<circle class="jn" cx="${x}" cy="${yy}" r="5"/>` : `<rect class="${hollow ? 'mg' : 'sp'}" x="${x - 5}" y="${yy - 5}" width="10" height="10"/>`;
-  let svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="Floor plan of the build with splitters, mergers and junctions placed">`;
-  for (const r of runs.slice().sort((a, b) => b.lane - a.lane)) {
-    const x = X0 - 16 - r.lane * 14, ds = [`M${x},${r.lo} V${r.hi}`];
-    let extra = '';
-    for (const q of r.pts) {
-      ds.push(`M${x},${q.y} H${q.into ? X0 - 7 : X0}`);
-      if (q.into) extra += `<path class="arr" d="M${X0 - 9},${q.y - 5} L${X0},${q.y} L${X0 - 9},${q.y + 5} Z"/>`;
-      if (r.pts.length > 2 && q.y > r.lo && q.y < r.hi) extra += `<circle class="jn" cx="${x}" cy="${q.y}" r="5"/>`;
+  m.outs.slice().reverse().forEach((q, jr) => {
+    const j = m.kout - 1 - jr, i = q[0], f = q[1] * s.x, liquid = ITEMS[i].liquid, multi = f > capOf(i) + 1e-6;
+    const xc = X + m.GL + m.bodyW + 8 + j * LN, px = k => bx(k) + m.bw * (j + 1) / (m.kout + 1);
+    const ds = []; let ex = '';
+    for (let r = 0; r < m.rows; r++) {
+      const c = m.count(r), ly = Y + m.outY(r, j), bot = Y + m.bTop(r) + m.bh;
+      ds.push(`M${px(0)},${bot} V${ly} H${xc}`);
+      for (let k = 1; k < c; k++) { ds.push(`M${px(k)},${bot} V${ly}`); ex += mark(liquid, true, px(k), ly); }
+      ex += arrowR((px(c - 1) + xc) / 2 + 5, ly);
     }
-    svg += group(r.item, ds, extra);
+    const trunk = [`M${xc},${Y + m.outY(0, j)} H${X + n.w}`]; let tx = '';
+    if (m.rows > 1) { trunk.push(`M${xc},${Y + m.outY(0, j)} V${Y + m.outY(m.rows - 1, j)}`); if (!multi) for (let r = 0; r < m.rows - 1; r++) tx += mark(liquid, true, xc, Y + m.outY(r, j)); }
+    o += lineGroup(i, f / N * m.per, ds, ex) + lineGroup(i, f, trunk, tx, { multi });
+  });
+  for (let k = 0; k < N; k++) {
+    const r = Math.floor(k / m.per), x = bx(k - r * m.per), y = Y + m.bTop(r), odd = s.groups.length > 1;
+    o += `<rect class="bld${s.r.amp ? ' amp' : ''}" x="${x}" y="${y}" width="${m.bw}" height="${m.bh}" rx="2"/>
+      <text class="t3" x="${x + m.bw / 2}" y="${y + m.bh / 2 + (odd ? -2 : 4)}" text-anchor="middle">${k + 1}</text>` +
+      (odd ? `<text class="t4" x="${x + m.bw / 2}" y="${y + m.bh / 2 + 11}" text-anchor="middle">${Math.round(clocks[k] * 100)}%</text>` : '');
   }
-  let stepNo = 0; const order = [];
-  for (const n of blocks) {
-    if (n.kind !== 'rec') {
-      const nm = n.item === POWER ? 'Power grid' : ITEMS[n.item].name, rate = `${fmt(n.amt)}${unit(n.item)}`;
-      const lines = n.kind === 'dev' ? [n.dev, `${cut(nm, 18)} ${rate}`].concat(n.dev === 'Smart splitter' ? ['leftover set to Overflow'] : [])
-        : [cut(nm, 22), `${rate} · ${n.kind === 'src' ? 'input' : n.kind === 'out' ? 'output' : 'leftover'}`];
-      svg += `<g class="n n-${n.kind}"><rect class="n-box" x="${X0}" y="${n.y0}" width="${BW}" height="${n.h}" rx="${n.kind === 'dev' ? 10 : 2}"/>` +
-        lines.map((t, k) => `<text class="${k ? 't3' : 't1'}" x="${X0 + 12}" y="${n.y0 + n.h / 2 - (lines.length - 1) * 8 + 5 + k * 16}">${esc(t)}</text>`).join('') + '</g>';
-      continue;
+  return o;
+}
+
+// Floor plan: steps run left to right next to what they feed, every building drawn to scale with its splitters and mergers.
+function drawLayout(p) {
+  const g = buildGraph(p), nodes = g.nodes.slice(), isJ = n => n.kind === 'dev' && n.dev === 'Junction';
+  const L = Math.max(...nodes.map(n => n.layer)) + 1;
+  // split long connections into column-to-column hops; lines that go back to an earlier step return along the bottom
+  const hops = new Map(), backs = [], dummies = new Map();
+  const hop = (a, b, item, f) => { const k = a.id + '>' + b.id + ':' + item; if (hops.has(k)) hops.get(k).f += f; else hops.set(k, { a, b, item, f }); };
+  for (const e of g.edges) {
+    if (e.item === POWER) continue;
+    if (e.back || e.b.layer <= e.a.layer) { backs.push(e); continue; }
+    let prev = e.a;
+    for (let l = e.a.layer + 1; l < e.b.layer; l++) {
+      const id = `d:${e.a.id}:${e.item}:${l}`;
+      if (!dummies.has(id)) { const d = { id, kind: 'dummy', layer: l, item: e.item, pos: e.a.pos }; dummies.set(id, d); nodes.push(d); }
+      hop(prev, dummies.get(id), e.item, e.f); prev = dummies.get(id);
     }
-    const s = n.step, N = s.n; order.push(s); stepNo++;
-    const clock = s.clockText.split(', or ')[0];
-    svg += `<rect class="mod" x="${X0}" y="${n.y0}" width="${n.w}" height="${n.h}"/>
-      <text class="t1" x="${X0 + 10}" y="${n.y0 + 19}">${stepNo} · ${N}× ${esc(s.r.bld)} <tspan class="t2">${esc(s.r.name)} · ${clock}${s.r.amp ? ' · output doubled with Somersloops' : ''}${s.r.gen ? ' · ' + fmt(s.r.outs[0][1] * s.x) + ' MW' : ''}</tspan></text>`;
-    const bx = k => X0 + MX + k * PITCH;
-    const side = (list, ys, isIn) => list.forEach((q, j) => {
-      const yy = ys[j], liquid = ITEMS[q[0]].liquid, xk = k => bx(k) + MW * (j + 1) / (list.length + 1), edge = isIn ? n.my : n.my + MH;
-      const ds = [`M${X0},${yy} H${xk(N - 1)} V${edge}`];
-      let extra = '';
-      for (let k = 0; k < N - 1; k++) { ds.push(`M${xk(k)},${yy} V${edge}`); extra += mark(liquid, !isIn, xk(k), yy); }
-      extra += `<text class="lbl" x="${X0 + 10}" y="${yy - 8}">${esc(cut(ITEMS[q[0]].name, 16))} ${fmt(q[1] * s.x)} · ${belt(q[0], q[1] * s.x)}</text>`;
-      svg += group(q[0], ds, extra);
+    hop(prev, e.b, e.item, e.f);
+  }
+  const H = [...hops.values()];
+  nodes.forEach(n => { n.Ln = []; n.Rn = []; n.inH = []; n.outH = []; });
+  H.forEach(h => { h.a.Rn.push(h.b); h.b.Ln.push(h.a); h.a.outH.push(h); h.b.inH.push(h); });
+  backs.forEach(e => { e.a.outH.push(e); e.b.inH.push(e); });
+  const cols = []; for (let l = 0; l < L; l++) cols.push(nodes.filter(n => n.layer === l).sort((a, b) => (a.pos || 0) - (b.pos || 0)));
+  const index = () => cols.forEach(c => c.forEach((n, k) => n.ix = k));
+  const bary = (n, list) => list.length ? list.reduce((a, o) => a + o.ix, 0) / list.length : n.ix;
+  index();
+  for (let it = 0; it < 6; it++) {
+    for (let l = 1; l < L; l++) { cols[l].sort((a, b) => bary(a, a.Ln) - bary(b, b.Ln)); index(); }
+    for (let l = L - 2; l >= 0; l--) { cols[l].sort((a, b) => bary(a, a.Rn) - bary(b, b.Rn)); index(); }
+  }
+  // sizes and vertical positions
+  for (const n of nodes) {
+    if (n.kind === 'rec') sizeStep(n);
+    else if (n.kind === 'dummy') { n.w = 0; n.h = 8; }
+    else if (isJ(n)) { n.w = 12; n.h = 12; }
+    else if (n.kind === 'dev') { n.w = 168; n.h = Math.max(n.dev === 'Smart splitter' ? 60 : 44, 18 * (Math.max(n.inH.length, n.outH.length) + 1)); }
+    else { n.w = 176; n.h = 46; }
+  }
+  const colW = cols.map(c => Math.max(0, ...c.map(n => n.w))), colH = cols.map(c => c.reduce((a, n) => a + n.h + 22, -22)), Hmax = Math.max(...colH);
+  cols.forEach((c, l) => { let y = PAD + (Hmax - colH[l]) / 2; c.forEach(n => { n.y = y; y += n.h + 22; if (n.kind === 'dummy') n.w = colW[l]; }); });
+  const spread = (n, list, h, other) => { const s = list.slice().sort((a, b) => other(a).ix - other(b).ix); return n.y + n.h * (s.indexOf(h) + 1) / (s.length + 1); };
+  const outY = (n, h) => n.kind === 'rec' ? n.y + n.outP.get(h.item) : n.kind === 'dev' && !isJ(n) ? spread(n, n.outH, h, x => x.b) : n.y + n.h / 2;
+  const inY = (n, h) => n.kind === 'rec' ? n.y + n.inP.get(h.item) : n.kind === 'dev' && !isJ(n) ? spread(n, n.inH, h, x => x.a) : n.y + n.h / 2;
+  // runs per channel (channel l sits to the left of column l); hops that leave the same port share one trunk
+  const chan = []; for (let l = 0; l <= L; l++) chan.push([]);
+  const trunks = new Map();
+  for (const h of H) {
+    const solo = h.a.kind === 'dev' && !isJ(h.a), k = h.a.id + ':' + h.item + (solo ? ':' + h.b.id : '');
+    if (!trunks.has(k)) { const r = { item: h.item, f: 0, a: h.a, ys: outY(h.a, h), dests: [] }; trunks.set(k, r); chan[h.b.layer].push(r); }
+    const r = trunks.get(k); r.f += h.f; r.dests.push({ b: h.b, y: inY(h.b, h) });
+  }
+  const bottom = PAD + Hmax + 22;
+  backs.forEach((e, k) => { e.yb = bottom + k * LN; e.ys = outY(e.a, e); e.yd = inY(e.b, e);
+    chan[e.a.layer + 1].push(e.r1 = { lo: e.ys, hi: e.yb }); chan[e.b.layer].push(e.r2 = { lo: e.yd, hi: e.yb }); });
+  const chanW = chan.map(rs => {
+    rs.forEach(r => { if (r.dests) { const ys = [r.ys].concat(r.dests.map(d => d.y)); r.lo = Math.min(...ys); r.hi = Math.max(...ys); } });
+    const lanes = [];
+    rs.slice().sort((a, b) => (a.hi - a.lo) - (b.hi - b.lo)).forEach(r => {
+      let k = lanes.findIndex(l => l.every(o => o.hi < r.lo - 8 || o.lo > r.hi + 8));
+      if (k < 0) { k = lanes.length; lanes.push([]); }
+      lanes[k].push(r); r.lane = k;
     });
-    // far lanes first, so the lanes nearest the buildings are drawn last and bridge over the others' drops
-    side(n.insQ, n.insY, true); side(n.outsQ.slice().reverse(), n.outsY.slice().reverse(), false);
-    for (let k = 0; k < N; k++) svg += `<rect class="n-box" x="${bx(k)}" y="${n.my}" width="${MW}" height="${MH}" rx="2"/><text class="t3" x="${bx(k) + MW / 2}" y="${n.my + MH / 2 + 4}" text-anchor="middle">${k + 1}</text>`;
+    return rs.length ? 30 + lanes.length * LN : 14;
+  });
+  const colX = []; let x = PAD;
+  for (let l = 0; l < L; l++) { x += chanW[l]; colX.push(x); cols[l].forEach(n => n.x = x); x += colW[l]; }
+  const laneX = (l, r) => (l < L ? colX[l] - chanW[l] : x) + 16 + r.lane * LN;
+  const W = x + chanW[L] + PAD, Ht = bottom + backs.length * LN + PAD;
+  let svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${Ht}" viewBox="0 0 ${W} ${Ht}" role="img" aria-label="Floor plan of the build with every building, splitter, merger and junction placed">
+    <defs><pattern id="fgrid" width="${8 * SCALE}" height="${8 * SCALE}" patternUnits="userSpaceOnUse"><path class="gridl" d="M${8 * SCALE},0 H0 V${8 * SCALE}"/></pattern></defs>`;
+  const ends = n => n.kind === 'rec' || n.kind === 'out' || n.kind === 'by' || (n.kind === 'dev' && !isJ(n));
+  const startX = n => n.kind === 'dummy' ? n.x : isJ(n) ? n.x + 6 : n.x + n.w;
+  for (let l = 0; l <= L; l++) for (const r of chan[l]) {
+    if (!r.dests) continue;
+    const lx = laneX(l, r), ds = [`M${startX(r.a)},${r.ys} H${lx}`, `M${lx},${r.lo} V${r.hi}`]; let ex = '';
+    for (const d of r.dests) {
+      const xe = d.b.kind === 'dummy' ? d.b.x + d.b.w : isJ(d.b) ? d.b.x + 6 : d.b.x;
+      ds.push(`M${lx},${d.y} H${ends(d.b) ? xe - 7 : xe}`);
+      if (ends(d.b)) ex += arrowR(xe, d.y);
+      if (r.dests.length > 1 && d.y > r.lo && d.y < r.hi) ex += mark(ITEMS[r.item].liquid, false, lx, d.y);
+    }
+    svg += lineGroup(r.item, r.f, ds, ex, { multi: r.f > capOf(r.item) + 1e-6 });
+  }
+  for (const e of backs) {
+    const x1 = laneX(e.a.layer + 1, e.r1), x2 = laneX(e.b.layer, e.r2);
+    svg += lineGroup(e.item, e.f, [`M${startX(e.a)},${e.ys} H${x1} V${e.yb} H${x2} V${e.yd} H${e.b.x - 7}`], arrowR(e.b.x, e.yd), { multi: e.f > capOf(e.item) + 1e-6, ret: true });
+  }
+  let no = 0; const order = [];
+  for (const c of cols) for (const n of c) {
+    if (n.kind === 'dummy') continue;
+    if (n.kind === 'rec') { order.push(n.step); svg += drawStep(n, ++no); continue; }
+    if (isJ(n)) { svg += `<g class="it" data-i="${n.item}" style="--c:${lineCol(n.item)}"><circle class="jn" cx="${n.x + 6}" cy="${n.y + 6}" r="6"/></g>`; continue; }
+    const nm = n.item === POWER ? 'Power grid' : ITEMS[n.item].name, rate = `${fmt(n.amt)}${unit(n.item)}`;
+    const lines = n.kind === 'dev' ? [n.dev, `${cut(nm, 14)} ${rate}`].concat(n.dev === 'Smart splitter' ? ['leftover on Overflow'] : [])
+      : [cut(nm, 20), `${rate} · ${n.kind === 'src' ? 'input' : n.kind === 'out' ? 'output' : 'leftover'}`];
+    svg += `<g class="n n-${n.kind}"><rect class="n-box" x="${n.x}" y="${n.y}" width="${n.w}" height="${n.h}" rx="${n.kind === 'dev' ? 10 : 2}"/>` +
+      lines.map((t, k) => `<text class="${k ? 't3' : 't1'}" x="${n.x + 12}" y="${n.y + n.h / 2 - (lines.length - 1) * 8 + 5 + k * 16}">${esc(t)}</text>`).join('') + '</g>';
   }
   return { svg: svg + '</svg>', order };
 }
@@ -550,8 +664,10 @@ function renderSheet() {
         <span><svg width="14" height="14"><circle class="jn" cx="7" cy="7" r="5"/></svg> pipe junction</span>
         <span><svg width="26" height="14"><path class="run" d="M1,7 H25"/></svg> belt</span>
         <span><svg width="26" height="14"><path class="run pipe" d="M1,7 H25"/></svg> pipe</span>
-        <span>numbered boxes are buildings · step numbers match the build list</span></div>
-      <p class="note">Each step is a row of buildings. Its inputs run along the top and drop into every building; its outputs are collected along the bottom and leave to the left. The lines in the left margin carry each product to the step that uses it, and the arrow shows where it enters. Thick lines are pipes and thin lines are belts; where two lines cross with a gap they are not connected. Hover a line to trace one item. A line that needs more than one belt or pipe is drawn once and labelled with the count.</p></div>
+        <span><svg width="26" height="14" class="multi"><path class="run" d="M1,7 H25"/><path class="split" d="M1,7 H25"/></svg> two or more side by side</span>
+        <span><svg width="26" height="14" class="ret"><path class="run" d="M1,7 H25"/></svg> returns to an earlier step</span>
+        <span><svg width="14" height="14"><rect x="1" y="1" width="12" height="12" fill="none" stroke="currentColor" opacity=".5"/></svg> one foundation (8 m)</span></div>
+      <p class="note">Read it left to right. Each panel is one step, numbered as in the build list, with its buildings drawn to scale. Inputs enter on the left and run along the top of each row, with a splitter or junction at every building; outputs are collected along the bottom and leave on the right. Long steps are folded into rows, and a step is given enough rows that each row needs only one belt or pipe per item. Where lines cross with a gap they are not connected. Hover a line to trace one item and see its rate.</p></div>
     <div class="sec"><h3>Build list</h3><div class="tbl-wrap"><table>
       <thead><tr><th class="num">#</th><th>Build</th><th>Recipe</th><th>Takes in / min · carried by</th><th>Puts out / min · carried by</th><th class="num">Power</th></tr></thead>
       <tbody>${rows}</tbody></table></div></div>
