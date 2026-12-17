@@ -420,7 +420,7 @@ function planOnce(supply, free, allowed, target, M, budget) {
 <script>
 // ---------- state ----------
 const KEY = 'sfplan.v1';
-const DEFAULT = { inputs: [{ item: OIL, mode: 'normal', count: 2, mk: 1, clock: 100, rate: 120 }, { item: OIL, mode: 'impure', count: 1, mk: 1, clock: 100, rate: 60 }],
+const DEFAULT = { inputs: [],
   waterFree: true, useAlts: false, off: [], target: null, sort: 'pts', rev: 2, shards: 0, sloops: 0 };
 let S = JSON.parse(JSON.stringify(DEFAULT));
 const $ = id => document.getElementById(id);
@@ -550,7 +550,7 @@ function renderTargets() {
     const sub = isP ? 'net, after running the machines' : pts(p.target) ? `${fmt(val(p))} sink points/min` : it.liquid ? 'fluid' : 'no sink value';
     return `<button type="button" class="t-row" data-t="${p.target}" aria-pressed="${p.target === S.target}">
       <span class="nm">${esc(isP ? 'Power' : it.name)}</span><span class="rt">${fmt(p.rate)}${unit(p.target)}</span><span class="sub">${sub} · ${p.steps.reduce((a, s) => a + s.n, 0)} buildings</span></button>`;
-  }).join('') || `<div class="empty">${RESULTS.length ? 'No item matches that search.' : 'Nothing can be made from these inputs yet. Add a resource or raise a rate.'}</div>`;
+  }).join('') || `<div class="empty">${RESULTS.length ? 'No item matches that search.' : 'Add an input above to see what it can become.'}</div>`;
 }
 $('targets').addEventListener('click', e => {
   const b = e.target.closest('.t-row'); if (!b) return;
@@ -790,7 +790,6 @@ function start(snap) {
     if (!saved.rev) { saved.useAlts = false; saved.rev = 2; }   // alternates became off by default in rev 2
     S = Object.assign({}, DEFAULT, saved);
   }
-  else S.target = ITEMS.findIndex(i => i.name === 'Plastic');
   renderInputs(); renderAlts(); recompute();
 }
 window.claude?.hot?.snapshot?.(() => S);
