@@ -371,7 +371,7 @@ function finish(raw, target, M, budget) {
     const n = s.n, k = s.k, mult = s.r.gen ? 0 : s.r.power;
     if (k === 0) {
       s.clock = s.x / n; s.groups = [[n, s.clock]];
-      s.clockText = Math.abs(s.clock - 1) < 5e-5 ? 'all at 100%' : n === 1 ? 'at ' + pct(s.clock) : `each at ${pct(s.clock)}, or ${n - 1} at 100% + 1 at ${pct(s.x - (n - 1))}`;
+      s.clockText = Math.abs(s.clock - 1) < 5e-5 ? (n === 1 ? 'at 100%' : 'all at 100%') : n === 1 ? 'at ' + pct(s.clock) : `each at ${pct(s.clock)}`;   // one clock for the whole step, so it can be set once and copied
     } else {
       const q = Math.floor(k / n), r = k % n, lo = 1 + 0.5 * q, hi = lo + 0.5, slack = n * lo + 0.5 * r - s.x;
       const g = r > 0 ? [[n - r, lo], [r - 1, hi], [1, hi - slack]] : [[n - 1, lo], [1, lo - slack]];
@@ -696,7 +696,7 @@ function drawStep(n, no) {
   const bx = k => X + m.GL + k * m.pitch;
   let o = `<rect class="mod" x="${X}" y="${Y}" width="${n.w}" height="${n.h}"/><rect class="gridbg" x="${X + m.GL - 8}" y="${Y + m.head - 6}" width="${m.bodyW + 16}" height="${n.h - m.head}"/>
     <text class="t1" x="${X + 10}" y="${Y + 20}">${no} · ${N}× ${esc(s.r.bld)} <tspan class="t2">${esc(cut(s.r.name, 30))}</tspan></text>
-    <text class="t3" x="${X + 10}" y="${Y + 36}">${s.clockText.split(', or ')[0]}${s.r.amp ? ' · doubled by Somersloops' : ''}${s.r.gen ? ' · ' + fmt(s.r.outs[0][1] * s.x) + ' MW' : ''} · about ${m.foot} foundations</text>`;
+    <text class="t3" x="${X + 10}" y="${Y + 36}">${s.clockText}${s.r.amp ? ' · doubled by Somersloops' : ''}${s.r.gen ? ' · ' + fmt(s.r.outs[0][1] * s.x) + ' MW' : ''} · about ${m.foot} foundations</text>`;
   m.labels.forEach((l, k) => { const y = Y + 53 + 16 * k, xr = X + 78 + m.nameW + 10 + m.rateW;
     o += (l.dir ? `<text class="tag" x="${X + 10}" y="${y}">${l.dir}</text>` : '') +
       `<g class="it" data-i="${l.i}" style="--c:${lineCol(l.i)}"><path class="run${ITEMS[l.i].liquid ? ' pipe' : ''}" d="M${X + 40},${y - 4} H${X + 68}"/></g>
@@ -954,7 +954,7 @@ function copyPlan() {
   const nm = p.target === POWER ? 'Power' : ITEMS[p.target].name;
   let t = `${nm}: ${fmt(p.rate)}${unit(p.target)}\nFrom: ${[...supplyMap()].map(([i, v]) => `${ITEMS[i].name} ${fmt(v)}${unit(i)}`).join(' + ')}\n\n`;
   lastOrder.forEach((s, k) => {
-    t += `${k + 1}. ${s.n}x ${s.r.bld} (${s.clockText.split(', or ')[0]})${s.r.amp ? ` + ${s.r.amp} Somersloops each` : ''} - ${s.r.name}\n   in:  ${s.r.ins.map(q => `${fmt(q[1] * s.x)} ${ITEMS[q[0]].name}${belt(q[0], q[1] * s.x) ? ' (' + belt(q[0], q[1] * s.x) + ')' : ''}`).join(', ')}\n   out: ${s.r.outs.map(q => q[0] === POWER ? `${fmt(q[1] * s.x)} MW` : `${fmt(q[1] * s.x)} ${ITEMS[q[0]].name}${belt(q[0], q[1] * s.x) ? ' (' + belt(q[0], q[1] * s.x) + ')' : ''}`).join(', ')}\n`;
+    t += `${k + 1}. ${s.n}x ${s.r.bld} (${s.clockText})${s.r.amp ? ` + ${s.r.amp} Somersloops each` : ''} - ${s.r.name}\n   in:  ${s.r.ins.map(q => `${fmt(q[1] * s.x)} ${ITEMS[q[0]].name}${belt(q[0], q[1] * s.x) ? ' (' + belt(q[0], q[1] * s.x) + ')' : ''}`).join(', ')}\n   out: ${s.r.outs.map(q => q[0] === POWER ? `${fmt(q[1] * s.x)} MW` : `${fmt(q[1] * s.x)} ${ITEMS[q[0]].name}${belt(q[0], q[1] * s.x) ? ' (' + belt(q[0], q[1] * s.x) + ')' : ''}`).join(', ')}\n`;
   });
   t += `\nPower use: ${fmt(p.powerUse)} MW`;
   const b = $('copy');

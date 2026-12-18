@@ -131,7 +131,7 @@ function finish(raw, target, M, budget) {
     const n = s.n, k = s.k, mult = s.r.gen ? 0 : s.r.power;
     if (k === 0) {
       s.clock = s.x / n; s.groups = [[n, s.clock]];
-      s.clockText = Math.abs(s.clock - 1) < 5e-5 ? 'all at 100%' : n === 1 ? 'at ' + pct(s.clock) : `each at ${pct(s.clock)}, or ${n - 1} at 100% + 1 at ${pct(s.x - (n - 1))}`;
+      s.clockText = Math.abs(s.clock - 1) < 5e-5 ? (n === 1 ? 'at 100%' : 'all at 100%') : n === 1 ? 'at ' + pct(s.clock) : `each at ${pct(s.clock)}`;   // one clock for the whole step, so it can be set once and copied
     } else {
       const q = Math.floor(k / n), r = k % n, lo = 1 + 0.5 * q, hi = lo + 0.5, slack = n * lo + 0.5 * r - s.x;
       const g = r > 0 ? [[n - r, lo], [r - 1, hi], [1, hi - slack]] : [[n - 1, lo], [1, lo - slack]];
