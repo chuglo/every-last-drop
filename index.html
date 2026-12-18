@@ -136,6 +136,12 @@ svg .t2 { font-size: 11.5px; }
 svg .t3 { font-family: var(--mono); font-size: 11px; fill: var(--muted); }
 svg .mod { fill: var(--panel); fill-opacity: .45; stroke: var(--line); }
 svg .mod.sel { stroke: var(--accent); stroke-width: 2.5; }
+svg .mod.done { stroke: var(--ok); stroke-width: 2; fill: var(--ok); fill-opacity: .1; }
+svg .done-mark { display: none; fill: var(--ok); font: 600 12px var(--display); letter-spacing: .08em; text-anchor: end; }
+svg .done-mark.on { display: inline; }
+tr.done td:not(.chk) { opacity: .5; }
+td.chk, th.chk { width: 1%; text-align: center; }
+td.chk input { width: 16px; height: 16px; accent-color: var(--ok); cursor: pointer; margin: 0; vertical-align: middle; }
 svg .gridbg { fill: url(#fgrid); }
 svg .gridl { fill: none; stroke: var(--line); stroke-width: 1; opacity: .45; }
 svg .bld { fill: var(--panel); stroke: var(--ink); stroke-width: 1.3; }
@@ -171,7 +177,7 @@ th, td { padding: 7px 10px 7px 0; border-bottom: 1px solid var(--line); vertical
 tr[data-step] { cursor: pointer; }
 tr[data-step]:hover td, tr[data-step].sel td { background: var(--accent-soft); }
 td.num, th.num { text-align: right; padding-right: 0; white-space: nowrap; }
-td.num:first-child, th.num:first-child { padding-right: 12px; width: 1%; color: var(--muted); }
+td.chk + td.num, th.chk + th.num { padding-right: 12px; width: 1%; color: var(--muted); }
 td .cnt { font-family: var(--mono); font-weight: 600; }
 td .dim { color: var(--muted); font-size: 12px; }
 .io { display: flex; flex-direction: column; gap: 1px; font-size: 13px; }
@@ -700,6 +706,7 @@ function drawStep(n, no) {
   const bx = k => X + m.GL + k * m.pitch;
   let o = `<rect class="mod" data-step="${no}" x="${X}" y="${Y}" width="${n.w}" height="${n.h}"/><rect class="gridbg" x="${X + m.GL - 8}" y="${Y + m.head - 6}" width="${m.bodyW + 16}" height="${n.h - m.head}"/>
     <text class="t1" x="${X + 10}" y="${Y + 20}">${no} · ${N}× ${esc(s.r.bld)} <tspan class="t2">${esc(cut(s.r.name, 30))}</tspan></text>
+    <text class="done-mark" data-step="${no}" x="${X + n.w - 10}" y="${Y + 20}">✓ BUILT</text>
     <text class="t3" x="${X + 10}" y="${Y + 36}">${s.clockText}${s.r.amp ? ' · doubled by Somersloops' : ''}${s.r.gen ? ' · ' + fmt(s.r.outs[0][1] * s.x) + ' MW' : ''} · about ${m.foot} foundations</text>`;
   m.labels.forEach((l, k) => { const y = Y + 53 + 16 * k, xr = X + 78 + m.nameW + 10 + m.rateW;
     o += (l.dir ? `<text class="tag" x="${X + 10}" y="${y}">${l.dir}</text>` : '') +
@@ -866,7 +873,7 @@ function renderSheet() {
   const io = (list, x) => `<div class="io">${list.map(q => `<span><b>${fmt(q[1] * x)}</b> ${esc(q[0] === POWER ? 'MW' : ITEMS[q[0]].name)}${belt(q[0], q[1] * x) ? ` <i class="belt">${belt(q[0], q[1] * x)}</i>` : ''}</span>`).join('')}</div>`;
   const rows = order.map((s, k) => {
     const main = s.r.outs[0];
-    return `<tr data-step="${k + 1}" tabindex="0" title="Show this step on the layout"><td class="num">${k + 1}</td><td><span class="cnt">${s.n}×</span> ${esc(s.r.bld)}<div class="dim">${s.clockText}${s.r.amp ? `<br>output doubled, ${s.r.amp} Somersloop${s.r.amp > 1 ? 's' : ''} each` : ''}</div></td>
+    return `<tr data-step="${k + 1}" tabindex="0" title="Show this step on the layout"><td class="chk"><input type="checkbox" aria-label="Built: ${esc(s.r.name)}"></td><td class="num">${k + 1}</td><td><span class="cnt">${s.n}×</span> ${esc(s.r.bld)}<div class="dim">${s.clockText}${s.r.amp ? `<br>output doubled, ${s.r.amp} Somersloop${s.r.amp > 1 ? 's' : ''} each` : ''}</div></td>
       <td>${esc(s.r.name)}${s.r.alt ? ' <span class="dim">alt</span>' : ''}</td>
       <td>${io(s.r.ins, s.x)}</td><td>${io(s.r.outs, s.x)}</td><td class="num">${s.r.gen ? '+' + fmt(s.r.outs[0][1] * s.x) : fmt(s.mw)} MW</td></tr>`;
   }).join('');
@@ -917,8 +924,8 @@ function renderSheet() {
       </div>
       ${vips.length ? `<p class="note"><b>Priority junction:</b> ${vips.map(n => `${fmt(n.recycled)} m³/min of ${esc(ITEMS[n.item].name)} comes back as a byproduct and ${fmt(n.amt - n.recycled)} m³/min is fresh`).join('; ')}. The recycled pipe has to be used up first, or the byproduct backs up and stops the machines that make it. In game this is commonly built by bringing the recycled pipe into the junction from above, so it drains before the fresh supply is drawn.</p>` : ''}
       <p class="note">Flow runs left to right. Step numbers match the build list. Hover a line to trace one item. Drag to move around; zoom with the buttons or Ctrl + scroll.</p></div>
-    <div class="sec"><div class="sec-head"><h3>Build list</h3><span class="hint">Click a row to find it on the layout, or a step on the layout to find its row</span></div><div class="tbl-wrap"><table>
-      <thead><tr><th class="num">#</th><th>Build</th><th>Recipe</th><th>Takes in / min</th><th>Puts out / min</th><th class="num">Power</th></tr></thead>
+    <div class="sec"><div class="sec-head"><h3>Build list<span id="built-count"></span></h3><span class="hint">Tick steps as you build them. Click a row or a layout step to find its match.</span></div><div class="tbl-wrap"><table>
+      <thead><tr><th class="chk">Built</th><th class="num">#</th><th>Build</th><th>Recipe</th><th>Takes in / min</th><th>Puts out / min</th><th class="num">Power</th></tr></thead>
       <tbody id="build-rows">${rows}</tbody></table></div></div>`;
   $('copy').onclick = copyPlan;
   const d = $('diagram');
@@ -956,8 +963,19 @@ function renderSheet() {
     d.scrollIntoView({ block: 'nearest', behavior: smooth });
   };
   const rowsEl = $('build-rows');
-  rowsEl.onclick = e => { const t = e.target.closest('tr[data-step]'); if (t) goStep(t.dataset.step); };
-  rowsEl.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { const t = e.target.closest('tr[data-step]'); if (t) { e.preventDefault(); goStep(t.dataset.step); } } };
+  // built ticks are remembered per target, by recipe and building count, so a step that changes size needs building again
+  const bid = k => { const s = order[k - 1]; return s.r.name + '|' + s.n + (s.r.amp ? '|amp' : ''); };
+  const showBuilt = () => {
+    const ids = (S.built || {})[S.target] || []; let c = 0;
+    rowsEl.querySelectorAll('tr[data-step]').forEach(t => { const on = ids.includes(bid(+t.dataset.step)); c += on; t.classList.toggle('done', on); t.querySelector('input').checked = on;
+      d.querySelector(`.mod[data-step="${t.dataset.step}"]`).classList.toggle('done', on); d.querySelector(`.done-mark[data-step="${t.dataset.step}"]`).classList.toggle('on', on); });
+    $('built-count').textContent = c ? ` · ${c} of ${order.length} built` : '';
+  };
+  rowsEl.onchange = e => { const t = e.target.closest('tr[data-step]'); if (!t) return; const id = bid(+t.dataset.step);
+    S.built = S.built || {}; const ids = (S.built[S.target] || []).filter(x => x !== id); if (e.target.checked) ids.push(id); S.built[S.target] = ids; save(); showBuilt(); };
+  showBuilt();
+  rowsEl.onclick = e => { if (e.target.closest('td.chk')) return; const t = e.target.closest('tr[data-step]'); if (t) goStep(t.dataset.step); };
+  rowsEl.onkeydown = e => { if (e.target.matches('input')) return; if (e.key === 'Enter' || e.key === ' ') { const t = e.target.closest('tr[data-step]'); if (t) { e.preventDefault(); goStep(t.dataset.step); } } };
   let drag = null;
   d.onpointerdown = e => { if (e.button !== 0) return; drag = { x: e.clientX, y: e.clientY, l: d.scrollLeft, t: d.scrollTop }; d.setPointerCapture(e.pointerId); d.classList.add('drag'); };
   d.onpointermove = e => { if (drag) { d.scrollLeft = drag.l - (e.clientX - drag.x); d.scrollTop = drag.t - (e.clientY - drag.y); } };
