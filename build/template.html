@@ -91,6 +91,7 @@ details.alts summary { cursor: pointer; color: var(--muted); }
 [hidden] { display: none !important; }
 .setups { margin-left: auto; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .setups input { width: 170px; }
+.rate .cap { font: 400 13px var(--body); color: var(--warn); margin-right: 8px; }
 .seg { display: inline-flex; }
 .seg button { font-family: var(--display); text-transform: uppercase; letter-spacing: .06em; font-size: 16px; font-weight: 600; padding: 5px 14px; border-radius: 0; }
 .seg button + button { border-left: 0; }
@@ -291,9 +292,11 @@ const PUR = { impure: 0.5, normal: 1, pure: 2 };
 const hasNodes = i => ITEMS[i].raw && i !== WATER && ITEMS[i].name !== 'Nitrogen Gas';
 function inputRate(r) {
   if (r.mode === 'custom' || !hasNodes(r.item)) return Math.max(0, +r.rate || 0);
-  const base = r.item === OIL ? 120 : 60 * Math.pow(2, (r.mk || 1) - 1);
-  return base * PUR[r.mode] * Math.max(0, +r.count || 0) * Math.max(0, +r.clock || 0) / 100;
+  // a miner or extractor has one outlet, so each node gives no more than the best belt or pipe carries
+  return Math.min(nodeRate(r), capOf(r.item)) * Math.max(0, +r.count || 0);
 }
+const nodeRate = r => (r.item === OIL ? 120 : 60 * Math.pow(2, (r.mk || 1) - 1)) * PUR[r.mode] * Math.max(0, +r.clock || 0) / 100;
+const capped = r => r.mode !== 'custom' && hasNodes(r.item) && nodeRate(r) > capOf(r.item) + 1e-6;
 function save() { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {} }
 // built ticks follow a saved setup without pressing Save again; other changes are only kept when saved
 function saveBuilt() { save(); try { const all = JSON.parse(localStorage.getItem('sfplan.setups')) || {}; if (S.name && all[S.name]) { all[S.name].built = S.built; localStorage.setItem('sfplan.setups', JSON.stringify(all)); } } catch (e) {} }
@@ -330,7 +333,7 @@ function renderInputs() {
       (r.item === OIL ? `<label>Oil Extractor</label>` : `<label>Miner <select id="in-mk-${k}" data-k="${k}" data-f="mk">${[1, 2, 3].map(m => `<option value="${m}"${+r.mk === m ? ' selected' : ''}>Mk.${m}</option>`).join('')}</select></label>`) +
       `<label>Clock <input type="number" id="in-clock-${k}" data-k="${k}" data-f="clock" min="1" max="250" step="any" value="${+r.clock || 100}"> %</label>`;
     return `<div class="in-row"><select id="in-item-${k}" data-k="${k}" data-f="item" aria-label="Resource">${itemOptions(r.item)}</select>${modeSel}${detail}
-      <span class="rate" id="in-out-${k}">${fmt(inputRate(r))}${unit(r.item)}</span>
+      <span class="rate" id="in-out-${k}">${capped(r) ? `<span class="cap">limited by your best ${ITEMS[r.item].liquid ? 'pipe' : 'belt'}, node gives ${fmt(nodeRate(r))}</span> ` : ''}${fmt(inputRate(r))}${unit(r.item)}</span>
       <button type="button" class="x" data-k="${k}" data-f="del" aria-label="Remove input">✕</button></div>`;
   }).join('') || '<div class="empty">Add an input to start.</div>';
   const w = want();
@@ -366,8 +369,8 @@ $('water-free').onchange = e => { S.waterFree = e.target.checked; recompute(); }
 $('use-alts').onchange = e => { S.useAlts = e.target.checked; renderAlts(); recompute(); };
 $('shards').onchange = e => { S.shards = Math.max(0, Math.floor(+e.target.value || 0)); e.target.value = S.shards; recompute(); };
 $('sloops').onchange = e => { S.sloops = Math.max(0, Math.floor(+e.target.value || 0)); e.target.value = S.sloops; recompute(); };
-$('max-belt').onchange = e => { S.maxBelt = +e.target.value; save(); renderSheet(); };
-$('max-pipe').onchange = e => { S.maxPipe = +e.target.value; save(); renderSheet(); };
+$('max-belt').onchange = e => { S.maxBelt = +e.target.value; renderInputs(); recompute(); };
+$('max-pipe').onchange = e => { S.maxPipe = +e.target.value; renderInputs(); recompute(); };
 $('sort').onchange = e => { S.sort = e.target.value; save(); renderTargets(); };
 $('t-q').oninput = renderTargets;
 
