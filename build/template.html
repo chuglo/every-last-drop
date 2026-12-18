@@ -54,7 +54,7 @@ h1 { font-size: 34px; font-weight: 700; line-height: 1; }
 h2 { font-size: 20px; font-weight: 600; }
 h3 { font-size: 15px; font-weight: 600; color: var(--muted); letter-spacing: .08em; }
 header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 18px; }
-header p { margin: 0; color: var(--muted); max-width: 65ch; }
+header p { margin: 0; color: var(--muted); }
 .num { font-family: var(--mono); font-variant-numeric: tabular-nums; }
 .panel { background: var(--panel); border: 1.5px solid var(--ink); padding: 14px; }
 .panel-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 10px; }
@@ -182,8 +182,7 @@ td .dim { color: var(--muted); font-size: 12px; }
 .chip b { font-family: var(--mono); font-weight: 600; }
 .chip.warn { border-color: var(--warn); color: var(--warn); }
 .chip.ok { border-color: var(--ok); }
-.note { color: var(--muted); font-size: 13px; margin: 8px 0 0; max-width: 75ch; }
-.key ~ .note { max-width: none; }
+.note { color: var(--muted); font-size: 13px; margin: 8px 0 0; }
 footer { color: var(--muted); font-size: 12px; }
 </style>
 </head>
@@ -191,7 +190,7 @@ footer { color: var(--muted); font-size: 12px; }
 <div class="wrap">
   <header>
     <h1>Every Last Drop</h1>
-    <p>Say what you have coming in. The planner works out everything it can become and draws the build that squeezes the most out of it.</p>
+    <p>Enter what you have. Get the build that uses all of it.</p>
   </header>
 
   <section class="panel" aria-labelledby="h-in">
@@ -238,7 +237,7 @@ footer { color: var(--muted); font-size: 12px; }
     <section class="panel sheet" id="sheet" aria-live="polite"></section>
   </div>
 
-  <footer>Recipe rates are for game version 1.0. Buildings are counted at 100% clock and the last one is underclocked to match. Sink points are AWESOME Sink value per minute. Unofficial fan tool.</footer>
+  <footer>Unofficial fan tool · recipe rates from game version 1.0</footer>
 </div>
 
 <script>
