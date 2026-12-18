@@ -12,7 +12,7 @@ Open `index.html` in a browser. It is a single self-contained file.
 
 - `build/template.html`: page, styles and interface code
 - `build/core.js`: recipe data model and the solver (a small simplex)
-- `build/data.json`: compact recipe table for game version 1.0
+- `build/data.json`: compact recipe table, checked against game version 1.2
 - `build/make_data.py`: regenerates `data.json` from the SatisfactoryTools `data.json` dump
 - `build/test.js`: `node build/test.js` runs the solver on a few cases
 
