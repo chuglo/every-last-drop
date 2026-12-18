@@ -707,7 +707,7 @@ function renderSheet() {
         </ul></div>
       </div>
       ${vips.length ? `<p class="note"><b>Priority junction:</b> ${vips.map(n => `${fmt(n.recycled)} m³/min of ${esc(ITEMS[n.item].name)} comes back as a byproduct and ${fmt(n.amt - n.recycled)} m³/min is fresh`).join('; ')}. The recycled pipe has to be used up first, or the byproduct backs up and stops the machines that make it. In game this is commonly built by bringing the recycled pipe into the junction from above, so it drains before the fresh supply is drawn.</p>` : ''}
-      <p class="note">Built with Mk.${S.maxBelt} belts (${fmt(BELTS[S.maxBelt - 1])}/min) and Mk.${S.maxPipe} pipes (${PIPES[S.maxPipe - 1]} m³/min) throughout; a count such as "2 pipes" marks a flow that needs more than one. Flow runs left to right. Step numbers match the build list. Hover a line to trace one item. Drag to move around; zoom with the buttons or Ctrl + scroll.</p></div>
+      <p class="note">Flow runs left to right. Step numbers match the build list. Hover a line to trace one item. Drag to move around; zoom with the buttons or Ctrl + scroll.</p></div>
     <div class="sec"><h3>Build list</h3><div class="tbl-wrap"><table>
       <thead><tr><th class="num">#</th><th>Build</th><th>Recipe</th><th>Takes in / min</th><th>Puts out / min</th><th class="num">Power</th></tr></thead>
       <tbody>${rows}</tbody></table></div></div>
