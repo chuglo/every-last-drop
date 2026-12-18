@@ -140,6 +140,8 @@ svg .mod.done { stroke: var(--ok); stroke-width: 2; fill: var(--ok); fill-opacit
 svg .done-mark { display: none; fill: var(--ok); font: 600 12px var(--display); letter-spacing: .08em; text-anchor: end; }
 svg .done-mark.on { display: inline; }
 tr.done td:not(.chk) { opacity: .5; }
+.cp { font: inherit; color: var(--accent); background: none; border: 0; padding: 0; cursor: pointer; text-decoration: underline dotted; text-underline-offset: 3px; }
+.cp:hover, .cp:focus-visible { text-decoration-style: solid; }
 td.chk, th.chk { width: 1%; text-align: center; }
 td.chk input { width: 16px; height: 16px; accent-color: var(--ok); cursor: pointer; margin: 0; vertical-align: middle; }
 svg .gridbg { fill: url(#fgrid); }
@@ -669,7 +671,7 @@ function renderSheet() {
   const io = (list, x) => `<div class="io">${list.map(q => `<span><b>${fmt(q[1] * x)}</b> ${esc(q[0] === POWER ? 'MW' : ITEMS[q[0]].name)}${belt(q[0], q[1] * x) ? ` <i class="belt">${belt(q[0], q[1] * x)}</i>` : ''}</span>`).join('')}</div>`;
   const rows = order.map((s, k) => {
     const main = s.r.outs[0];
-    return `<tr data-step="${k + 1}" tabindex="0" title="Show this step on the layout"><td class="chk"><input type="checkbox" aria-label="Built: ${esc(s.r.name)}"></td><td class="num">${k + 1}</td><td><span class="cnt">${s.n}×</span> ${esc(s.r.bld)}<div class="dim">${s.clockText}${s.r.amp ? `<br>output doubled, ${s.r.amp} Somersloop${s.r.amp > 1 ? 's' : ''} each` : ''}</div></td>
+    return `<tr data-step="${k + 1}" tabindex="0" title="Show this step on the layout"><td class="chk"><input type="checkbox" aria-label="Built: ${esc(s.r.name)}"></td><td class="num">${k + 1}</td><td><span class="cnt">${s.n}×</span> ${esc(s.r.bld)}<div class="dim">${s.clockText.replace(/\b(?!100%)([\d.]+)%/g, '<button type="button" class="cp" data-copy="$1" title="Copy $1 to paste into the clock speed box">$1%</button>')}${s.r.amp ? `<br>output doubled, ${s.r.amp} Somersloop${s.r.amp > 1 ? 's' : ''} each` : ''}</div></td>
       <td>${esc(s.r.name)}${s.r.alt ? ' <span class="dim">alt</span>' : ''}</td>
       <td>${io(s.r.ins, s.x)}</td><td>${io(s.r.outs, s.x)}</td><td class="num">${s.r.gen ? '+' + fmt(s.r.outs[0][1] * s.x) : fmt(s.mw)} MW</td></tr>`;
   }).join('');
@@ -770,8 +772,10 @@ function renderSheet() {
   rowsEl.onchange = e => { const t = e.target.closest('tr[data-step]'); if (!t) return; const id = bid(+t.dataset.step);
     S.built = S.built || {}; const ids = (S.built[S.target] || []).filter(x => x !== id); if (e.target.checked) ids.push(id); S.built[S.target] = ids; save(); showBuilt(); };
   showBuilt();
-  rowsEl.onclick = e => { if (e.target.closest('td.chk')) return; const t = e.target.closest('tr[data-step]'); if (t) goStep(t.dataset.step); };
-  rowsEl.onkeydown = e => { if (e.target.matches('input')) return; if (e.key === 'Enter' || e.key === ' ') { const t = e.target.closest('tr[data-step]'); if (t) { e.preventDefault(); goStep(t.dataset.step); } } };
+  rowsEl.onclick = e => { if (e.target.closest('td.chk')) return;
+    const c = e.target.closest('.cp');
+    if (c) { const v = c.dataset.copy; navigator.clipboard.writeText(v).then(() => { c.textContent = 'copied'; }, () => { c.textContent = 'copy blocked'; }); setTimeout(() => { c.textContent = v + '%'; }, 1200); return; } const t = e.target.closest('tr[data-step]'); if (t) goStep(t.dataset.step); };
+  rowsEl.onkeydown = e => { if (e.target.matches('input, button')) return; if (e.key === 'Enter' || e.key === ' ') { const t = e.target.closest('tr[data-step]'); if (t) { e.preventDefault(); goStep(t.dataset.step); } } };
   let drag = null;
   d.onpointerdown = e => { if (e.button !== 0) return; drag = { x: e.clientX, y: e.clientY, l: d.scrollLeft, t: d.scrollTop }; d.setPointerCapture(e.pointerId); d.classList.add('drag'); };
   d.onpointermove = e => { if (drag) { d.scrollLeft = drag.l - (e.clientX - drag.x); d.scrollTop = drag.t - (e.clientY - drag.y); } };
