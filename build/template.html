@@ -89,6 +89,8 @@ details.alts summary { cursor: pointer; color: var(--muted); }
 .main { display: grid; grid-template-columns: 330px minmax(0, 1fr); gap: 16px; align-items: start; }
 .main.solo { grid-template-columns: minmax(0, 1fr); }
 [hidden] { display: none !important; }
+.setups { margin-left: auto; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.setups input { width: 170px; }
 .seg { display: inline-flex; }
 .seg button { font-family: var(--display); text-transform: uppercase; letter-spacing: .06em; font-size: 16px; font-weight: 600; padding: 5px 14px; border-radius: 0; }
 .seg button + button { border-left: 0; }
@@ -205,6 +207,12 @@ footer { color: var(--muted); font-size: 12px; }
   <header>
     <h1>Every Last Drop</h1>
     <p>Start from what you have, or from what you want.</p>
+    <div class="setups">
+      <select id="setups" aria-label="Saved setups"></select>
+      <input type="text" id="setup-name" placeholder="Name this setup" aria-label="Setup name" maxlength="40">
+      <button type="button" id="setup-save">Save</button>
+      <button type="button" id="setup-del" hidden>Delete</button>
+    </div>
   </header>
 
   <section class="panel" aria-labelledby="h-in">
@@ -287,6 +295,8 @@ function inputRate(r) {
   return base * PUR[r.mode] * Math.max(0, +r.count || 0) * Math.max(0, +r.clock || 0) / 100;
 }
 function save() { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {} }
+// built ticks follow a saved setup without pressing Save again; other changes are only kept when saved
+function saveBuilt() { save(); try { const all = JSON.parse(localStorage.getItem('sfplan.setups')) || {}; if (S.name && all[S.name]) { all[S.name].built = S.built; localStorage.setItem('sfplan.setups', JSON.stringify(all)); } } catch (e) {} }
 let WANT_SUPPLY = new Map();
 const want = () => S.mode === 'want';
 function supplyMap() {
@@ -805,7 +815,7 @@ function renderSheet() {
     $('built-count').textContent = c ? ` · ${c} of ${order.length} built` : '';
   };
   rowsEl.onchange = e => { const t = e.target.closest('tr[data-step]'); if (!t) return; const id = bid(+t.dataset.step);
-    S.built = S.built || {}; const ids = (S.built[bkey] || []).filter(x => x !== id); if (e.target.checked) ids.push(id); S.built[bkey] = ids; save(); showBuilt(); };
+    S.built = S.built || {}; const ids = (S.built[bkey] || []).filter(x => x !== id); if (e.target.checked) ids.push(id); S.built[bkey] = ids; saveBuilt(); showBuilt(); };
   showBuilt();
   rowsEl.onclick = e => { if (e.target.closest('td.chk')) return;
     const c = e.target.closest('.cp');
@@ -840,6 +850,28 @@ function copyPlan() {
   setTimeout(() => { b.textContent = 'Copy plan'; }, 1600);
 }
 
+// ---------- saved setups: named copies of the whole state, kept in this browser ----------
+const SKEY = 'sfplan.setups';
+const setups = () => { try { return JSON.parse(localStorage.getItem(SKEY)) || {}; } catch (e) { return {}; } };
+function renderSetups() {
+  const all = setups(), names = Object.keys(all).sort((a, b) => a.localeCompare(b)), cur = all[S.name] ? S.name : '';
+  $('setups').innerHTML = `<option value="">${names.length ? 'Saved setups' : 'No saved setups'}</option>` + names.map(n => `<option${n === cur ? ' selected' : ''}>${esc(n)}</option>`).join('');
+  $('setups').disabled = !names.length; $('setup-del').hidden = !cur; $('setup-name').value = cur;
+}
+const autoName = () => { const p = lastPlan, i = want() ? S.want.item : p ? p.target : null;
+  return i == null ? '' : want() ? `${ITEMS[i].name} ${fmt(S.want.rate)}/min` : `${[...supplyMap().keys()].map(k => ITEMS[k].name).join(' + ')} to ${i === POWER ? 'Power' : ITEMS[i].name}`.slice(0, 40); };
+$('setup-save').onclick = () => {
+  const name = $('setup-name').value.trim() || autoName(); if (!name) return;
+  S.name = name; const all = setups(); all[name] = S;
+  try { localStorage.setItem(SKEY, JSON.stringify(all)); } catch (e) {}
+  save(); renderSetups();
+  const b = $('setup-save'); b.textContent = 'Saved'; setTimeout(() => { b.textContent = 'Save'; }, 1200);
+};
+$('setups').onchange = e => { const v = setups()[e.target.value]; if (!v) return renderSetups();
+  S = Object.assign(JSON.parse(JSON.stringify(DEFAULT)), v); renderInputs(); renderAlts(); recompute(); renderSetups(); };
+$('setup-del').onclick = () => { const all = setups(); delete all[S.name]; delete S.name;
+  try { localStorage.setItem(SKEY, JSON.stringify(all)); } catch (e) {} save(); renderSetups(); };
+
 // ---------- boot ----------
 function start(snap) {
   let saved = snap && snap.inputs ? snap : null;
@@ -850,7 +882,7 @@ function start(snap) {
     S = Object.assign({}, DEFAULT, saved);
     if (!S.want || !ITEMS[S.want.item]) S.want = { item: null, rate: +(S.want && S.want.rate) || 10 };
   }
-  renderInputs(); renderAlts(); recompute();
+  renderInputs(); renderAlts(); recompute(); renderSetups();
 }
 window.claude?.hot?.snapshot?.(() => S);
 window.claude?.hot?.ready ? window.claude.hot.ready(start) : start(window.claude?.hot?.data ?? {});
