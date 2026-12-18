@@ -526,7 +526,7 @@ function sizeStep(n) {
   const fits = () => ins.concat(outs).every(q => q[1] * s.x / N * Math.ceil(N / rows) <= capOf(q[0]) + 1e-6);
   while (rows < N && !fits()) rows++;
   const per = Math.ceil(N / rows), kin = ins.length, kout = outs.length;
-  const head = 12 + 16 * (2 + kin + kout), bodyW = per * pitch - 3 * SCALE, GL = 14 + kin * LN, GR = 14 + kout * LN;
+  const head = 12 + 16 * (2 + kin + kout), bodyW = per * pitch - 3 * SCALE, GL = 34 + kin * LN, GR = 34 + kout * LN;   // room for the trunk and its splitters or mergers to sit clear of the frame
   const rowH = kin * LN + 12 + bh + 12 + kout * LN;
   const m = { ins, outs, rows, per, bw, bh, pitch, kin, kout, head, bodyW, GL, GR, rowH };
   m.rowTop = r => head + r * (rowH + 18);
@@ -558,7 +558,7 @@ function drawStep(n, no) {
       `<g class="it" data-i="${l.i}" style="--c:${lineCol(l.i)}"><path class="run${ITEMS[l.i].liquid ? ' pipe' : ''}" d="M${X + 40},${y - 4} H${X + 68}"/></g>
       <text class="t2" x="${X + 78}" y="${y}">${esc(l.name)}</text><text class="rate" x="${xr}" y="${y}" text-anchor="end">${l.rate}</text><text class="t3" x="${xr + 12}" y="${y}">${l.tier}</text>`; });
   m.ins.forEach((q, j) => {
-    const i = q[0], f = q[1] * s.x, liquid = ITEMS[i].liquid, multi = f > capOf(i) + 1e-6, xh = X + 8 + j * LN, px = k => bx(k) + m.bw * (j + 1) / (m.kin + 1);
+    const i = q[0], f = q[1] * s.x, liquid = ITEMS[i].liquid, multi = f > capOf(i) + 1e-6, xh = X + 16 + j * LN, px = k => bx(k) + m.bw * (j + 1) / (m.kin + 1);
     const trunk = [`M${X},${Y + m.inY(0, j)} H${xh}`]; let tx = '';
     if (m.rows > 1) { trunk.push(`M${xh},${Y + m.inY(0, j)} V${Y + m.inY(m.rows - 1, j)}`); if (!multi) for (let r = 0; r < m.rows - 1; r++) tx += mark(liquid, false, xh, Y + m.inY(r, j)); }
     const ds = []; let ex = '';
@@ -568,11 +568,11 @@ function drawStep(n, no) {
       for (let k = 0; k < c - 1; k++) { ds.push(`M${px(k)},${ly} V${top}`); ex += mark(liquid, false, px(k), ly); }
       ex += arrowR((xh + px(0)) / 2 + 5, ly);
     }
-    o += lineGroup(i, f, trunk, tx, { multi }) + lineGroup(i, f / N * m.per, ds, ex);
+    o += lineGroup(i, f / N * m.per, ds, ex) + lineGroup(i, f, trunk, tx, { multi });   // trunk last, so its splitters sit on top
   });
   m.outs.slice().reverse().forEach((q, jr) => {
     const j = m.kout - 1 - jr, i = q[0], f = q[1] * s.x, liquid = ITEMS[i].liquid, multi = f > capOf(i) + 1e-6;
-    const xc = X + m.GL + m.bodyW + 8 + j * LN, px = k => bx(k) + m.bw * (j + 1) / (m.kout + 1);
+    const xc = X + m.GL + m.bodyW + 18 + j * LN, px = k => bx(k) + m.bw * (j + 1) / (m.kout + 1);
     const ds = []; let ex = '';
     for (let r = 0; r < m.rows; r++) {
       const c = m.count(r), ly = Y + m.outY(r, j), bot = Y + m.bTop(r) + m.bh;
