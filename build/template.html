@@ -668,9 +668,8 @@ function renderSheet() {
       <td>${io(s.r.ins, s.x)}</td><td>${io(s.r.outs, s.x)}</td><td class="num">${s.r.gen ? '+' + fmt(s.r.outs[0][1] * s.x) : fmt(s.mw)} MW</td></tr>`;
   }).join('');
   const left = [...supply].map(([i, v]) => [i, v - (p.used.get(i) || 0)]);
-  const leftChips = left.map(([i, v]) => v > 1e-4 ? `<span class="chip warn">${esc(ITEMS[i].name)} <b>${fmt(v)}${unit(i)}</b> unused</span>` : `<span class="chip ok">${esc(ITEMS[i].name)} fully used</span>`).join('');
+  const leftChips = left.map(([i, v]) => v > 1e-4 ? `<span class="chip warn">${esc(ITEMS[i].name)} <b>${fmt(v)}${unit(i)}</b> unused</span>` : '').join('');
   const waterUse = S.waterFree && p.used.get(WATER) ? `<span class="chip">Water needed <b>${fmt(p.used.get(WATER))} m³/min</b> · ${Math.ceil(p.used.get(WATER) / 120 - 1e-6)} Water Extractors</span>` : '';
-  const recChips = vips.map(n => `<span class="chip ok">${esc(ITEMS[n.item].name)} recycled <b>${fmt(n.recycled)} m³/min</b></span>`).join('');
   const by = [...p.surplus].filter(([i]) => i !== p.target && i !== POWER);
   const byChips = by.map(([i, v]) => `<span class="chip${ITEMS[i].liquid ? ' warn' : ''}">${esc(ITEMS[i].name)} <b>${fmt(v)}${unit(i)}</b> left over</span>`).join('');
   const powerTile = isP ? `<div class="tile"><div class="lbl">Generated / used</div><div class="big">${fmt(p.powerGen)} <small>/ ${fmt(p.powerUse)} MW</small></div></div>`
@@ -688,9 +687,8 @@ function renderSheet() {
       ${p.shards || p.sloops ? `<div class="tile"><div class="lbl">Boosts used</div><div class="big">${p.shards} <small>shards</small> ${p.sloops} <small>sloops</small></div></div>` : ''}
       ${pts(p.target) ? `<div class="tile"><div class="lbl">Sink value</div><div class="big">${fmt(p.rate * pts(p.target))} <small>pts/min</small></div></div>` : ''}
     </div>
-    <div class="sec"><h3>Inputs and leftovers</h3><div class="chips">${leftChips}${waterUse}${recChips}</div>
-      ${by.length ? `<div class="chips" style="margin-top:8px">${byChips}</div>
-      <p class="note">Byproducts are left over at this output level. Sink the solid ones. A fluid byproduct stops the line when its pipe fills, so burn it, package it, or pick a target that uses it.</p>` : ''}</div>
+    ${leftChips || waterUse || by.length ? `<div class="sec"><h3>${waterUse ? (leftChips || by.length ? 'Water and leftovers' : 'Water') : 'Leftovers'}</h3><div class="chips">${leftChips}${waterUse}${byChips}</div>
+      ${by.length ? `<p class="note">Byproducts are left over at this output level. Sink the solid ones. A fluid byproduct stops the line when its pipe fills, so burn it, package it, or pick a target that uses it.</p>` : ''}</div>` : ''}
     <div class="sec"><div class="sec-head"><h3>Layout</h3>
       <div class="zoom" role="group" aria-label="Zoom"><button type="button" id="z-out" aria-label="Zoom out">−</button><span class="num" id="z-val">100%</span><button type="button" id="z-in" aria-label="Zoom in">+</button>
         <button type="button" id="z-fit">Fit</button><button type="button" id="z-one">100%</button></div></div>
