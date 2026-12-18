@@ -2,6 +2,8 @@
 
 An input-first production planner for the game Satisfactory. Enter the resource nodes or item rates you have, and it ranks everything you can make and draws the build with the highest possible output: buildings, clock speeds, belts and pipes, splitters and mergers, power, Power Shards and Somersloops.
 
+It also works the other way round: pick an item and a rate, and it works out the raw resources and the build that makes it, spending the scarcest resources most carefully.
+
 Open `index.html` in a browser. It is a single self-contained file.
 
 ## Changing it

@@ -87,6 +87,12 @@ details.alts summary { cursor: pointer; color: var(--muted); }
 
 /* main */
 .main { display: grid; grid-template-columns: 330px minmax(0, 1fr); gap: 16px; align-items: start; }
+.main.solo { grid-template-columns: minmax(0, 1fr); }
+[hidden] { display: none !important; }
+.seg { display: inline-flex; }
+.seg button { font-family: var(--display); text-transform: uppercase; letter-spacing: .06em; font-size: 16px; font-weight: 600; padding: 5px 14px; border-radius: 0; }
+.seg button + button { border-left: 0; }
+.seg button[aria-pressed="true"] { background: var(--ink); color: var(--panel); }
 @media (max-width: 900px) { .main { grid-template-columns: minmax(0, 1fr); } }
 .rail input[type="search"] { width: 100%; margin-bottom: 8px; }
 .targets { display: flex; flex-direction: column; max-height: 720px; overflow: auto; border-top: 1px solid var(--line); }
@@ -198,20 +204,26 @@ footer { color: var(--muted); font-size: 12px; }
 <div class="wrap">
   <header>
     <h1>Every Last Drop</h1>
-    <p>Enter what you have. Get the build that uses all of it.</p>
+    <p>Start from what you have, or from what you want.</p>
   </header>
 
   <section class="panel" aria-labelledby="h-in">
     <div class="panel-head">
-      <h2 id="h-in">1 &middot; What you have</h2>
+      <div class="seg" role="group" aria-label="Start from">
+        <button type="button" id="mode-have" aria-pressed="true">What I have</button><button type="button" id="mode-want" aria-pressed="false">What I want</button>
+      </div>
       <button id="add-input" type="button">+ Add input</button>
     </div>
     <div class="in-rows" id="in-rows"></div>
+    <div class="in-row" id="want-row" hidden>
+      <select id="want-item" aria-label="Item to make"></select>
+      <label>Rate <input type="number" id="want-rate" min="0" step="any"> <span id="want-unit">per min</span></label>
+    </div>
     <div class="in-foot">
       <label class="check" id="water-wrap"><input type="checkbox" id="water-free"> Water is unlimited</label>
       <label class="check"><input type="checkbox" id="use-alts"> Use alternate recipes</label>
       <label class="check">Power Shards to use <input type="number" id="shards" min="0" step="1"></label>
-      <label class="check">Somersloops to use <input type="number" id="sloops" min="0" step="1"></label>
+      <label class="check" id="sloops-wrap">Somersloops to use <input type="number" id="sloops" min="0" step="1"></label>
       <label class="check">Best belt you have <select id="max-belt">
         <option value="1">Mk.1 · 60/min</option><option value="2">Mk.2 · 120/min</option><option value="3">Mk.3 · 270/min</option>
         <option value="4">Mk.4 · 480/min</option><option value="5">Mk.5 · 780/min</option><option value="6">Mk.6 · 1,200/min</option></select></label>
@@ -229,9 +241,9 @@ footer { color: var(--muted); font-size: 12px; }
   </section>
 
   <div class="main">
-    <section class="panel rail" aria-labelledby="h-t">
+    <section class="panel rail" id="rail" aria-labelledby="h-t">
       <div class="panel-head">
-        <h2 id="h-t">2 &middot; What to make</h2>
+        <h2 id="h-t">What to make</h2>
         <select id="sort" aria-label="Sort by">
           <option value="pts">Most sink points</option>
           <option value="rate">Highest rate</option>
@@ -263,6 +275,10 @@ const EPS = 1e-7;
 // Somersloop slots per building. A fully slotted building doubles its output for the same input at 4x power.
 const SLOTS = { Constructor: 1, Smelter: 1, Assembler: 2, Foundry: 2, Refinery: 2, Converter: 2, Manufacturer: 4, Blender: 4, 'Particle Accelerator': 4, 'Quantum Encoder': 4 };
 const AMPED = RECIPES.map(r => SLOTS[r.bld] && !r.gen ? Object.assign({}, r, { id: r.id + 10000, outs: r.outs.map(q => [q[0], q[1] * 2]), power: r.power * 4, amp: SLOTS[r.bld] }) : null);
+
+// Total of each raw resource on the map per minute. "I want" plans spend the scarcest resources most carefully.
+const LIMITS = { 'Iron Ore': 92100, 'Limestone': 69900, 'Coal': 42300, 'Copper Ore': 36900, 'Caterium Ore': 15000, 'Raw Quartz': 13500, 'Crude Oil': 12600, 'Bauxite': 12300, 'Nitrogen Gas': 12000, 'Sulfur': 10800, 'SAM': 10200, 'Uranium': 2100 };
+const MINED = ITEMS.filter(i => LIMITS[i.name]);
 
 // ---------- simplex: maximise c·x with Ax <= b, x >= 0, b >= 0 ----------
 function simplex(A, b, c) {
@@ -344,12 +360,12 @@ function plan(supply, free, allowed, target, opt) {
   let best = null;
   for (const M of tiers) {
     let budget = want, raw = null;
-    for (let tries = 0; tries < 8 && budget >= 0; tries++) {
-      raw = planOnce(supply, free, allowed, target, M, budget);
+    for (let tries = 0; tries < 14 && budget >= 0; tries++) {
+      raw = planOnce(supply, free, allowed, target, M, budget, opt.cap);
       if (!raw || raw.unbounded) break;
       const over = ampLoops(raw, M) - want;
       if (over <= 0) break;
-      budget = budget - over > 0 ? budget - over : (budget > 0 ? 0 : -1);   // whole buildings need whole Somersloops: tighten and retry
+      budget = budget > 0 ? budget - Math.max(1, Math.min(over, Math.ceil(budget / 3))) : -1;   // whole buildings need whole Somersloops: tighten and retry
     }
     if (!raw) continue;
     if (raw.unbounded) return raw;
@@ -400,8 +416,10 @@ function finish(raw, target, M, budget) {
   if (rate < 1e-6) return null;
   return Object.assign(raw, { target, rate, powerUse, shards, sloops });
 }
-function planOnce(supply, free, allowed, target, M, budget) {
-  const { have, usable } = reachable(supply, free, allowed);
+// cap: when set, raw resources are not given. Any of them can be mined, and the total mined, each as a share of what the map holds, may not pass cap.
+function planOnce(supply, free, allowed, target, M, budget, cap) {
+  if (cap != null) supply = new Map(MINED.map(i => [i.id, 0]));
+  const { have, usable } = reachable(cap != null ? new Map(MINED.map(i => [i.id, 1])) : supply, free, allowed);
   if (!have.has(target)) return null;
   // keep only recipes that can feed the target
   const need = new Set([target]), recs = [];
@@ -420,8 +438,11 @@ function planOnce(supply, free, allowed, target, M, budget) {
   }
   if (budget > 0) for (const r of recs.slice()) if (AMPED[r.id]) recs.push(AMPED[r.id]);
   const rowOf = new Map(), b = [];
+  const capRow = cap != null ? 0 : -1;
+  if (cap != null) b.push(cap);
+  const share = i => cap != null && LIMITS[ITEMS[i].name] ? 1e4 / LIMITS[ITEMS[i].name] : 0;   // scaled so the numbers sit near 1
   const row = i => {
-    if (free.has(i)) return -1;
+    if (free.has(i) || share(i)) return -1;
     if (!rowOf.has(i)) { rowOf.set(i, b.length); b.push(supply.get(i) || 0); }
     return rowOf.get(i);
   };
@@ -432,12 +453,14 @@ function planOnce(supply, free, allowed, target, M, budget) {
   const A = []; for (let i = 0; i < m; i++) A.push(new Float64Array(n));
   const c = new Float64Array(n);
   recs.forEach((r, j) => {
-    for (const q of r.ins) { const k = row(q[0]); if (k >= 0) A[k][j] += q[1]; if (q[0] === target) c[j] -= q[1]; }
-    for (const q of r.outs) { const k = row(q[0]); if (k >= 0) A[k][j] -= q[1]; if (q[0] === target) c[j] += q[1]; }
+    for (const q of r.ins) { const k = row(q[0]); if (k >= 0) A[k][j] += q[1]; if (share(q[0])) A[capRow][j] += q[1] * share(q[0]); if (q[0] === target) c[j] -= q[1]; }
+    for (const q of r.outs) { const k = row(q[0]); if (k >= 0) A[k][j] -= q[1]; if (share(q[0])) A[capRow][j] -= q[1] * share(q[0]); if (q[0] === target) c[j] += q[1]; }
     if (r.amp) A[loopRow][j] = r.amp / M;
     if (target === POWER) c[j] -= r.power * pw;      // power target means net power
     c[j] -= 1e-6 * (1 + r.power * pw / 20);          // tie-break: fewer, cheaper machines
   });
+  // with nothing given, every item row starts at zero and the solver stalls on ties; a trace of each item breaks them
+  if (cap != null) for (let k = 1; k < b.length; k++) if (k !== loopRow) b[k] = 1e-8 * (1 + (k * 7919 % 1000) / 1000);
   const res = simplex(A, b, c);
   if (res.unbounded) return { unbounded: true };
   const steps = [];
@@ -455,12 +478,28 @@ function planOnce(supply, free, allowed, target, M, budget) {
   return { steps, used, surplus, prod, cons, powerGen: prod.get(POWER) || 0 };
 }
 
+// "I want": the plan that makes `rate` of target from the smallest share of the map's raw resources. Water is free.
+function planFor(allow, target, rate, opt) {
+  const allowed = r => allow(r) && !r.outs.some(q => LIMITS[ITEMS[q[0]].name]);   // mine ore, do not convert one ore into another
+  const free = new Set([WATER]), go = cap => plan(null, free, allowed, target, Object.assign({}, opt, { cap }));
+  const unit = plan(null, free, allowed, target, { cap: 1 });
+  if (!unit || unit.unbounded || !(rate > 0)) return null;
+  let hi = rate / unit.rate, p = go(hi);
+  const ok = q => q && q.rate >= rate * (1 - 1e-6);
+  if (ok(p) && p.rate <= rate * (1 + 1e-5)) return p;
+  // boosts and underclocking bend the straight-line scaling, so close in on the smallest share that still reaches the rate
+  let lo = hi / 3; hi *= 1.5;
+  while (!ok(p = go(hi)) && hi < 1e6) hi *= 2;
+  for (let k = 0; k < 30; k++) { const mid = (lo + hi) / 2, q = go(mid); if (ok(q)) { hi = mid; p = q; } else lo = mid; }
+  return ok(p) ? p : null;
+}
+
 </script>
 <script>
 // ---------- state ----------
 const KEY = 'sfplan.v1';
 const DEFAULT = { inputs: [],
-  waterFree: true, useAlts: false, off: [], target: null, sort: 'pts', rev: 2, shards: 0, sloops: 0, maxBelt: 6, maxPipe: 2 };
+  waterFree: true, useAlts: false, off: [], target: null, sort: 'pts', rev: 2, shards: 0, sloops: 0, maxBelt: 6, maxPipe: 2, mode: 'have', want: { item: null, rate: 10 } };
 let S = JSON.parse(JSON.stringify(DEFAULT));
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -479,12 +518,15 @@ function inputRate(r) {
   return base * PUR[r.mode] * Math.max(0, +r.count || 0) * Math.max(0, +r.clock || 0) / 100;
 }
 function save() { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {} }
+let WANT_SUPPLY = new Map();
+const want = () => S.mode === 'want';
 function supplyMap() {
+  if (want()) return WANT_SUPPLY;
   const m = new Map();
   for (const r of S.inputs) { const v = inputRate(r); if (v > 0 && !(S.waterFree && r.item === WATER)) m.set(r.item, (m.get(r.item) || 0) + v); }
   return m;
 }
-const freeSet = () => new Set(S.waterFree ? [WATER] : []);
+const freeSet = () => new Set(S.waterFree || want() ? [WATER] : []);
 const offSet = () => new Set(S.off);
 function allowedFn() { const off = offSet(); return r => !r.alt || (S.useAlts && !off.has(r.name)); }
 
@@ -494,6 +536,9 @@ function itemOptions(sel) {
   const o = i => `<option value="${i.id}"${i.id === sel ? ' selected' : ''}>${esc(i.name)}</option>`;
   return `<optgroup label="Raw resources">${sortedItems.filter(i => i.raw).map(o).join('')}</optgroup><optgroup label="Parts and fluids">${sortedItems.filter(i => !i.raw).map(o).join('')}</optgroup>`;
 }
+// everything a factory can make from mined resources and water
+const WANTABLE = (() => { const { have } = reachable(new Map(MINED.map(i => [i.id, 1])), new Set([WATER]), () => true);
+  return sortedItems.filter(i => !i.raw && have.has(i.id) && RECIPES.some(r => r.ins.length && r.outs.some(q => q[0] === i.id))); })();
 function renderInputs() {
   $('in-rows').innerHTML = S.inputs.map((r, k) => {
     const nodes = hasNodes(r.item), mode = nodes ? r.mode : 'custom';
@@ -509,6 +554,12 @@ function renderInputs() {
       <span class="rate" id="in-out-${k}">${fmt(inputRate(r))}${unit(r.item)}</span>
       <button type="button" class="x" data-k="${k}" data-f="del" aria-label="Remove input">✕</button></div>`;
   }).join('') || '<div class="empty">Add an input to start.</div>';
+  const w = want();
+  $('mode-have').setAttribute('aria-pressed', !w); $('mode-want').setAttribute('aria-pressed', w);
+  $('in-rows').hidden = $('add-input').hidden = $('rail').hidden = $('sloops-wrap').hidden = w; $('want-row').hidden = !w;
+  document.querySelector('.main').classList.toggle('solo', w);
+  $('want-item').innerHTML = `<option value="">Pick an item</option>` + WANTABLE.map(i => `<option value="${i.id}"${i.id === S.want.item ? ' selected' : ''}>${esc(i.name)}</option>`).join('');
+  $('want-rate').value = S.want.rate; $('want-unit').textContent = S.want.item != null && ITEMS[S.want.item].liquid ? 'm³/min' : 'per min';
   $('water-free').checked = S.waterFree; $('use-alts').checked = S.useAlts; $('sort').value = S.sort; $('shards').value = S.shards; $('sloops').value = S.sloops; $('max-belt').value = S.maxBelt; $('max-pipe').value = S.maxPipe;
 }
 $('in-rows').addEventListener('change', e => {
@@ -528,6 +579,10 @@ $('add-input').onclick = () => {
   const next = ITEMS.find(i => hasNodes(i.id) && !usedItems.has(i.id)) || ITEMS[0];
   S.inputs.push({ item: next.id, mode: 'normal', count: 1, mk: 1, clock: 100, rate: 60 }); renderInputs(); recompute();
 };
+$('mode-have').onclick = () => { S.mode = 'have'; renderInputs(); recompute(); };
+$('mode-want').onclick = () => { S.mode = 'want'; renderInputs(); recompute(); };
+$('want-item').onchange = e => { S.want.item = e.target.value === '' ? null : +e.target.value; renderInputs(); recompute(); };
+$('want-rate').onchange = e => { S.want.rate = Math.max(0, +e.target.value || 0); recompute(); };
 $('water-free').onchange = e => { S.waterFree = e.target.checked; recompute(); };
 $('use-alts').onchange = e => { S.useAlts = e.target.checked; renderAlts(); recompute(); };
 $('shards').onchange = e => { S.shards = Math.max(0, Math.floor(+e.target.value || 0)); e.target.value = S.shards; recompute(); };
@@ -557,6 +612,12 @@ $('alt-none').onclick = () => { S.off = ALTS.map(r => r.name); renderAlts(); rec
 let RESULTS = [], runToken = 0, busy = false, waterReach = false;
 function recompute() {
   save();
+  if (want()) {
+    ++runToken; busy = false;
+    const p = S.want.item != null ? planFor(allowedFn(), S.want.item, +S.want.rate, { shards: S.shards }) : null;
+    RESULTS = p ? [p] : []; WANT_SUPPLY = new Map(p ? [...p.used].filter(([i]) => i !== WATER) : []);
+    return renderSheet();
+  }
   const token = ++runToken, supply = supplyMap(), free = freeSet(), allowed = allowedFn(), opt = { shards: S.shards, sloops: S.sloops };
   const todo = candidates(supply, free, allowed), out = [];
   // the water switch only matters when some recipe within reach takes water
@@ -861,12 +922,12 @@ function belt(i, v) {
 }
 let lastPlan = null, lastOrder = [], ZOOM = 1;
 function renderSheet() {
-  const p = RESULTS.find(r => r.target === S.target);
+  const w = want(), wf = w || S.waterFree, p = w ? RESULTS[0] : RESULTS.find(r => r.target === S.target);
   lastPlan = p || null;
   // show the water switch only when it changes something: the chosen plan takes water, or water is switched off but could be used
   const planUsesWater = !!p && p.cons.has(WATER);
-  $('water-wrap').hidden = !(S.inputs.some(r => r.item === WATER) || (waterReach && (planUsesWater || !S.waterFree)));
-  if (!p) { $('sheet').innerHTML = '<div class="sec empty">Add an input above, then pick something to make. The build plan is drawn here.</div>'; return; }
+  $('water-wrap').hidden = w || !(S.inputs.some(r => r.item === WATER) || (waterReach && (planUsesWater || !S.waterFree)));
+  if (!p) { $('sheet').innerHTML = `<div class="sec empty">${!w ? 'Add an input above, then pick something to make. The build plan is drawn here.' : S.want.item == null || !(S.want.rate > 0) ? 'Pick an item and a rate above. The build plan is drawn here.' : 'No way to make that with the recipes switched on.'}</div>`; return; }
   const supply = supplyMap(), isP = p.target === POWER, name = isP ? 'Power' : ITEMS[p.target].name;
   const { svg, order, vips } = drawLayout(p);
   lastOrder = order;
@@ -881,7 +942,7 @@ function renderSheet() {
   }).join('');
   const left = [...supply].map(([i, v]) => [i, v - (p.used.get(i) || 0)]);
   const leftChips = left.map(([i, v]) => v > 1e-4 ? `<span class="chip warn">${esc(ITEMS[i].name)} <b>${fmt(v)}${unit(i)}</b> unused</span>` : '').join('');
-  const waterUse = S.waterFree && p.used.get(WATER) ? `<span class="chip">Water needed <b>${fmt(p.used.get(WATER))} m³/min</b> · ${Math.ceil(p.used.get(WATER) / 120 - 1e-6)} Water Extractors</span>` : '';
+  const waterUse = wf && p.used.get(WATER) ? `<span class="chip">Water needed <b>${fmt(p.used.get(WATER))} m³/min</b> · ${Math.ceil(p.used.get(WATER) / 120 - 1e-6)} Water Extractor${p.used.get(WATER) > 120 ? 's' : ''}</span>` : '';
   const by = [...p.surplus].filter(([i]) => i !== p.target && i !== POWER);
   const byChips = by.map(([i, v]) => `<span class="chip${ITEMS[i].liquid ? ' warn' : ''}">${esc(ITEMS[i].name)} <b>${fmt(v)}${unit(i)}</b> left over</span>`).join('');
   const powerTile = isP ? `<div class="tile"><div class="lbl">Generated / used</div><div class="big">${fmt(p.powerGen)} <small>/ ${fmt(p.powerUse)} MW</small></div></div>`
@@ -889,11 +950,11 @@ function renderSheet() {
   $('sheet').innerHTML = `
     <div class="titleblock">
       <div><div class="k">Build plan for</div><div class="v">${esc(name)}</div></div>
-      <div><div class="k">From</div><div class="v small">${esc(inTxt)}${S.waterFree ? ' + water' : ''}<br>${S.useAlts ? 'alternate recipes allowed' : 'standard recipes only'}</div></div>
+      <div><div class="k">${w ? 'Needs' : 'From'}</div><div class="v small">${esc(inTxt)}${wf && p.used.get(WATER) ? ' + water' : wf && !w ? ' + water' : ''}<br>${S.useAlts ? 'alternate recipes allowed' : 'standard recipes only'}</div></div>
       <div><button type="button" class="primary" id="copy">Copy plan</button></div>
     </div>
     <div class="tiles">
-      <div class="tile"><div class="lbl">${isP ? 'Net power' : 'Maximum output'}</div><div class="big">${fmt(p.rate)} <small>${unit(p.target).replace('/', 'per ').trim()}</small></div></div>
+      <div class="tile"><div class="lbl">${isP ? 'Net power' : w ? 'Output' : 'Maximum output'}</div><div class="big">${fmt(p.rate)} <small>${unit(p.target).replace('/', 'per ').trim()}</small></div></div>
       <div class="tile"><div class="lbl">Buildings</div><div class="big">${nb}</div></div>
       ${powerTile}
       ${p.shards || p.sloops ? `<div class="tile"><div class="lbl">Boosts used</div><div class="big">${p.shards} <small>shards</small> ${p.sloops} <small>sloops</small></div></div>` : ''}
@@ -966,15 +1027,16 @@ function renderSheet() {
   };
   const rowsEl = $('build-rows');
   // built ticks are remembered per target, by recipe and building count, so a step that changes size needs building again
+  const bkey = (w ? 'w' : '') + p.target;
   const bid = k => { const s = order[k - 1]; return s.r.name + '|' + s.n + (s.r.amp ? '|amp' : ''); };
   const showBuilt = () => {
-    const ids = (S.built || {})[S.target] || []; let c = 0;
+    const ids = (S.built || {})[bkey] || []; let c = 0;
     rowsEl.querySelectorAll('tr[data-step]').forEach(t => { const on = ids.includes(bid(+t.dataset.step)); c += on; t.classList.toggle('done', on); t.querySelector('input').checked = on;
       d.querySelector(`.mod[data-step="${t.dataset.step}"]`).classList.toggle('done', on); d.querySelector(`.done-mark[data-step="${t.dataset.step}"]`).classList.toggle('on', on); });
     $('built-count').textContent = c ? ` · ${c} of ${order.length} built` : '';
   };
   rowsEl.onchange = e => { const t = e.target.closest('tr[data-step]'); if (!t) return; const id = bid(+t.dataset.step);
-    S.built = S.built || {}; const ids = (S.built[S.target] || []).filter(x => x !== id); if (e.target.checked) ids.push(id); S.built[S.target] = ids; save(); showBuilt(); };
+    S.built = S.built || {}; const ids = (S.built[bkey] || []).filter(x => x !== id); if (e.target.checked) ids.push(id); S.built[bkey] = ids; save(); showBuilt(); };
   showBuilt();
   rowsEl.onclick = e => { if (e.target.closest('td.chk')) return;
     const c = e.target.closest('.cp');
@@ -1017,6 +1079,7 @@ function start(snap) {
     saved.inputs = saved.inputs.filter(r => ITEMS[r.item] && r.item !== POWER);
     if (!saved.rev) { saved.useAlts = false; saved.rev = 2; }   // alternates became off by default in rev 2
     S = Object.assign({}, DEFAULT, saved);
+    if (!S.want || !ITEMS[S.want.item]) S.want = { item: null, rate: +(S.want && S.want.rate) || 10 };
   }
   renderInputs(); renderAlts(); recompute();
 }

@@ -12,6 +12,10 @@ const EPS = 1e-7;
 const SLOTS = { Constructor: 1, Smelter: 1, Assembler: 2, Foundry: 2, Refinery: 2, Converter: 2, Manufacturer: 4, Blender: 4, 'Particle Accelerator': 4, 'Quantum Encoder': 4 };
 const AMPED = RECIPES.map(r => SLOTS[r.bld] && !r.gen ? Object.assign({}, r, { id: r.id + 10000, outs: r.outs.map(q => [q[0], q[1] * 2]), power: r.power * 4, amp: SLOTS[r.bld] }) : null);
 
+// Total of each raw resource on the map per minute. "I want" plans spend the scarcest resources most carefully.
+const LIMITS = { 'Iron Ore': 92100, 'Limestone': 69900, 'Coal': 42300, 'Copper Ore': 36900, 'Caterium Ore': 15000, 'Raw Quartz': 13500, 'Crude Oil': 12600, 'Bauxite': 12300, 'Nitrogen Gas': 12000, 'Sulfur': 10800, 'SAM': 10200, 'Uranium': 2100 };
+const MINED = ITEMS.filter(i => LIMITS[i.name]);
+
 // ---------- simplex: maximise c·x with Ax <= b, x >= 0, b >= 0 ----------
 function simplex(A, b, c) {
   const m = A.length, n = c.length, W = n + m + 1;
@@ -92,12 +96,12 @@ function plan(supply, free, allowed, target, opt) {
   let best = null;
   for (const M of tiers) {
     let budget = want, raw = null;
-    for (let tries = 0; tries < 8 && budget >= 0; tries++) {
-      raw = planOnce(supply, free, allowed, target, M, budget);
+    for (let tries = 0; tries < 14 && budget >= 0; tries++) {
+      raw = planOnce(supply, free, allowed, target, M, budget, opt.cap);
       if (!raw || raw.unbounded) break;
       const over = ampLoops(raw, M) - want;
       if (over <= 0) break;
-      budget = budget - over > 0 ? budget - over : (budget > 0 ? 0 : -1);   // whole buildings need whole Somersloops: tighten and retry
+      budget = budget > 0 ? budget - Math.max(1, Math.min(over, Math.ceil(budget / 3))) : -1;   // whole buildings need whole Somersloops: tighten and retry
     }
     if (!raw) continue;
     if (raw.unbounded) return raw;
@@ -148,8 +152,10 @@ function finish(raw, target, M, budget) {
   if (rate < 1e-6) return null;
   return Object.assign(raw, { target, rate, powerUse, shards, sloops });
 }
-function planOnce(supply, free, allowed, target, M, budget) {
-  const { have, usable } = reachable(supply, free, allowed);
+// cap: when set, raw resources are not given. Any of them can be mined, and the total mined, each as a share of what the map holds, may not pass cap.
+function planOnce(supply, free, allowed, target, M, budget, cap) {
+  if (cap != null) supply = new Map(MINED.map(i => [i.id, 0]));
+  const { have, usable } = reachable(cap != null ? new Map(MINED.map(i => [i.id, 1])) : supply, free, allowed);
   if (!have.has(target)) return null;
   // keep only recipes that can feed the target
   const need = new Set([target]), recs = [];
@@ -168,8 +174,11 @@ function planOnce(supply, free, allowed, target, M, budget) {
   }
   if (budget > 0) for (const r of recs.slice()) if (AMPED[r.id]) recs.push(AMPED[r.id]);
   const rowOf = new Map(), b = [];
+  const capRow = cap != null ? 0 : -1;
+  if (cap != null) b.push(cap);
+  const share = i => cap != null && LIMITS[ITEMS[i].name] ? 1e4 / LIMITS[ITEMS[i].name] : 0;   // scaled so the numbers sit near 1
   const row = i => {
-    if (free.has(i)) return -1;
+    if (free.has(i) || share(i)) return -1;
     if (!rowOf.has(i)) { rowOf.set(i, b.length); b.push(supply.get(i) || 0); }
     return rowOf.get(i);
   };
@@ -180,12 +189,14 @@ function planOnce(supply, free, allowed, target, M, budget) {
   const A = []; for (let i = 0; i < m; i++) A.push(new Float64Array(n));
   const c = new Float64Array(n);
   recs.forEach((r, j) => {
-    for (const q of r.ins) { const k = row(q[0]); if (k >= 0) A[k][j] += q[1]; if (q[0] === target) c[j] -= q[1]; }
-    for (const q of r.outs) { const k = row(q[0]); if (k >= 0) A[k][j] -= q[1]; if (q[0] === target) c[j] += q[1]; }
+    for (const q of r.ins) { const k = row(q[0]); if (k >= 0) A[k][j] += q[1]; if (share(q[0])) A[capRow][j] += q[1] * share(q[0]); if (q[0] === target) c[j] -= q[1]; }
+    for (const q of r.outs) { const k = row(q[0]); if (k >= 0) A[k][j] -= q[1]; if (share(q[0])) A[capRow][j] -= q[1] * share(q[0]); if (q[0] === target) c[j] += q[1]; }
     if (r.amp) A[loopRow][j] = r.amp / M;
     if (target === POWER) c[j] -= r.power * pw;      // power target means net power
     c[j] -= 1e-6 * (1 + r.power * pw / 20);          // tie-break: fewer, cheaper machines
   });
+  // with nothing given, every item row starts at zero and the solver stalls on ties; a trace of each item breaks them
+  if (cap != null) for (let k = 1; k < b.length; k++) if (k !== loopRow) b[k] = 1e-8 * (1 + (k * 7919 % 1000) / 1000);
   const res = simplex(A, b, c);
   if (res.unbounded) return { unbounded: true };
   const steps = [];
@@ -201,4 +212,20 @@ function planOnce(supply, free, allowed, target, M, budget) {
     if (p - k > EPS) surplus.set(i, p - k);
   }
   return { steps, used, surplus, prod, cons, powerGen: prod.get(POWER) || 0 };
+}
+
+// "I want": the plan that makes `rate` of target from the smallest share of the map's raw resources. Water is free.
+function planFor(allow, target, rate, opt) {
+  const allowed = r => allow(r) && !r.outs.some(q => LIMITS[ITEMS[q[0]].name]);   // mine ore, do not convert one ore into another
+  const free = new Set([WATER]), go = cap => plan(null, free, allowed, target, Object.assign({}, opt, { cap }));
+  const unit = plan(null, free, allowed, target, { cap: 1 });
+  if (!unit || unit.unbounded || !(rate > 0)) return null;
+  let hi = rate / unit.rate, p = go(hi);
+  const ok = q => q && q.rate >= rate * (1 - 1e-6);
+  if (ok(p) && p.rate <= rate * (1 + 1e-5)) return p;
+  // boosts and underclocking bend the straight-line scaling, so close in on the smallest share that still reaches the rate
+  let lo = hi / 3; hi *= 1.5;
+  while (!ok(p = go(hi)) && hi < 1e6) hi *= 2;
+  for (let k = 0; k < 30; k++) { const mid = (lo + hi) / 2, q = go(mid); if (ok(q)) { hi = mid; p = q; } else lo = mid; }
+  return ok(p) ? p : null;
 }
