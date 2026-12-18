@@ -875,7 +875,7 @@ function renderSheet() {
   const waterUse = S.waterFree && p.used.get(WATER) ? `<span class="chip">Water needed <b>${fmt(p.used.get(WATER))} m³/min</b> · ${Math.ceil(p.used.get(WATER) / 120 - 1e-6)} Water Extractors</span>` : '';
   const recChips = vips.map(n => `<span class="chip ok">${esc(ITEMS[n.item].name)} recycled <b>${fmt(n.recycled)} m³/min</b></span>`).join('');
   const by = [...p.surplus].filter(([i]) => i !== p.target && i !== POWER);
-  const byChips = by.map(([i, v]) => `<span class="chip${ITEMS[i].liquid ? ' warn' : ''}">${esc(ITEMS[i].name)} <b>${fmt(v)}${unit(i)}</b></span>`).join('');
+  const byChips = by.map(([i, v]) => `<span class="chip${ITEMS[i].liquid ? ' warn' : ''}">${esc(ITEMS[i].name)} <b>${fmt(v)}${unit(i)}</b> left over</span>`).join('');
   const powerTile = isP ? `<div class="tile"><div class="lbl">Generated / used</div><div class="big">${fmt(p.powerGen)} <small>/ ${fmt(p.powerUse)} MW</small></div></div>`
     : `<div class="tile"><div class="lbl">Power draw</div><div class="big">${fmt(p.powerUse)} <small>MW</small></div></div>`;
   $('sheet').innerHTML = `
@@ -891,6 +891,9 @@ function renderSheet() {
       ${p.shards || p.sloops ? `<div class="tile"><div class="lbl">Boosts used</div><div class="big">${p.shards} <small>shards</small> ${p.sloops} <small>sloops</small></div></div>` : ''}
       ${pts(p.target) ? `<div class="tile"><div class="lbl">Sink value</div><div class="big">${fmt(p.rate * pts(p.target))} <small>pts/min</small></div></div>` : ''}
     </div>
+    <div class="sec"><h3>Inputs and leftovers</h3><div class="chips">${leftChips}${waterUse}${recChips}</div>
+      ${by.length ? `<div class="chips" style="margin-top:8px">${byChips}</div>
+      <p class="note">Byproducts are left over at this output level. Sink the solid ones. A fluid byproduct stops the line when its pipe fills, so burn it, package it, or pick a target that uses it.</p>` : ''}</div>
     <div class="sec"><div class="sec-head"><h3>Layout</h3>
       <div class="zoom" role="group" aria-label="Zoom"><button type="button" id="z-out" aria-label="Zoom out">−</button><span class="num" id="z-val">100%</span><button type="button" id="z-in" aria-label="Zoom in">+</button>
         <button type="button" id="z-fit">Fit</button><button type="button" id="z-one">100%</button></div></div>
@@ -916,12 +919,9 @@ function renderSheet() {
       </div>
       ${vips.length ? `<p class="note"><b>Priority junction:</b> ${vips.map(n => `${fmt(n.recycled)} m³/min of ${esc(ITEMS[n.item].name)} comes back as a byproduct and ${fmt(n.amt - n.recycled)} m³/min is fresh`).join('; ')}. The recycled pipe has to be used up first, or the byproduct backs up and stops the machines that make it. In game this is commonly built by bringing the recycled pipe into the junction from above, so it drains before the fresh supply is drawn.</p>` : ''}
       <p class="note">Flow runs left to right. Step numbers match the build list. Hover a line to trace one item. Drag to move around; zoom with the buttons or Ctrl + scroll.</p></div>
-    <div class="sec"><div class="sec-head"><h3>Build list</h3><span class="hint">Click a row to find it on the layout</span></div><div class="tbl-wrap"><table>
+    <div class="sec"><div class="sec-head"><h3>Build list</h3><span class="hint">Click a row to find it on the layout, or a step on the layout to find its row</span></div><div class="tbl-wrap"><table>
       <thead><tr><th class="num">#</th><th>Build</th><th>Recipe</th><th>Takes in / min</th><th>Puts out / min</th><th class="num">Power</th></tr></thead>
-      <tbody id="build-rows">${rows}</tbody></table></div></div>
-    <div class="sec"><h3>Inputs</h3><div class="chips">${leftChips}${waterUse}${recChips}</div>
-      ${by.length ? `<h3 style="margin-top:14px">Byproducts</h3><div class="chips">${byChips}</div>
-      <p class="note">Byproducts are left over at this output level. Sink the solid ones. A fluid byproduct stops the line when its pipe fills, so burn it, package it, or pick a target that uses it.</p>` : ''}</div>`;
+      <tbody id="build-rows">${rows}</tbody></table></div></div>`;
   $('copy').onclick = copyPlan;
   const d = $('diagram');
   const trace = id => d.querySelectorAll('.it').forEach(e => e.classList.toggle('dim', id != null && e.dataset.i !== id));
@@ -963,7 +963,18 @@ function renderSheet() {
   let drag = null;
   d.onpointerdown = e => { if (e.button !== 0) return; drag = { x: e.clientX, y: e.clientY, l: d.scrollLeft, t: d.scrollTop }; d.setPointerCapture(e.pointerId); d.classList.add('drag'); };
   d.onpointermove = e => { if (drag) { d.scrollLeft = drag.l - (e.clientX - drag.x); d.scrollTop = drag.t - (e.clientY - drag.y); } };
-  d.onpointerup = d.onpointercancel = () => { drag = null; d.classList.remove('drag'); };
+  d.onpointerup = e => {
+    const moved = drag && Math.hypot(e.clientX - drag.x, e.clientY - drag.y) > 4;
+    drag = null; d.classList.remove('drag');
+    if (moved) return;
+    const hit = [...d.querySelectorAll('.mod')].find(r => { const b = r.getBoundingClientRect(); return e.clientX >= b.left && e.clientX <= b.right && e.clientY >= b.top && e.clientY <= b.bottom; });
+    if (!hit) return;
+    const k = hit.dataset.step, row = rowsEl.querySelector(`tr[data-step="${k}"]`);
+    d.querySelectorAll('.mod.sel').forEach(x => x.classList.remove('sel')); hit.classList.add('sel');
+    rowsEl.querySelectorAll('tr').forEach(t => t.classList.toggle('sel', t === row));
+    if (row) row.scrollIntoView({ block: 'nearest', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+  };
+  d.onpointercancel = () => { drag = null; d.classList.remove('drag'); };
 }
 function copyPlan() {
   const p = lastPlan; if (!p) return;
