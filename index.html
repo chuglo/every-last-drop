@@ -213,6 +213,7 @@ footer { color: var(--muted); font-size: 12px; }
       <input type="text" id="setup-name" placeholder="Name this setup" aria-label="Setup name" maxlength="40">
       <button type="button" id="setup-save">Save</button>
       <button type="button" id="setup-del" hidden>Delete</button>
+      <button type="button" id="reset" title="Clear everything on the page. Saved setups are kept.">Reset</button>
     </div>
   </header>
 
@@ -1105,6 +1106,8 @@ $('setups').onchange = e => { const v = setups()[e.target.value]; if (!v) return
   S = Object.assign(JSON.parse(JSON.stringify(DEFAULT)), v); renderInputs(); renderAlts(); recompute(); renderSetups(); };
 $('setup-del').onclick = () => { const all = setups(); delete all[S.name]; delete S.name;
   try { localStorage.setItem(SKEY, JSON.stringify(all)); } catch (e) {} save(); renderSetups(); };
+
+$('reset').onclick = () => { S = JSON.parse(JSON.stringify(DEFAULT)); $('t-q').value = ''; $('alt-q').value = ''; renderInputs(); renderAlts(); recompute(); renderSetups(); };
 
 // ---------- boot ----------
 function start(snap) {
