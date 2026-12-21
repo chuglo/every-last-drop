@@ -474,7 +474,7 @@ function planOnce(supply, free, allowed, target, M, budget, cap) {
   const res = simplex(A, b, c);
   if (res.unbounded) return { unbounded: true };
   const steps = [];
-  recs.forEach((r, j) => { if (res.x[j] > EPS) steps.push({ r, x: res.x[j] }); });
+  recs.forEach((r, j) => { if (res.x[j] > 2e-6) steps.push({ r, x: res.x[j] }); });   // below this a step rounds to no buildings
   // item balance
   const prod = new Map(), cons = new Map();
   const add = (m, i, v) => m.set(i, (m.get(i) || 0) + v);
@@ -757,10 +757,21 @@ function sizeStep(n) {
   let rows = Math.ceil(N / Math.max(2, Math.floor(480 / pitch)));
   const fits = () => ins.concat(outs).every(q => q[1] * s.x / N * Math.ceil(N / rows) <= capOf(q[0]) + 1e-6);
   while (rows < N && !fits()) rows++;
-  const per = Math.ceil(N / rows), kin = ins.length, kout = outs.length;
-  const head = 12 + 16 * (2 + kin + kout), bodyW = per * pitch - 3 * SCALE, GL = 34 + kin * LN, GR = 34 + kout * LN;   // room for the trunk and its splitters or mergers to sit clear of the frame
+  let per = Math.ceil(N / rows), k = 0, G = 1;
+  // An item too big for one belt goes on several. Group whole rows onto each belt, and pick the row length that needs the fewest belts.
+  const big = ins.concat(outs).filter(q => q[1] * s.x > capOf(q[0]) + 1e-6);
+  if (big.length) {
+    const B = Math.min(...big.map(q => Math.floor(capOf(q[0]) / (q[1] * s.x / N) + 1e-9)));
+    let best = Infinity;
+    for (let c = per; c >= 1; c--) { const kk = Math.max(1, Math.floor(B / c)), g = Math.ceil(N / (kk * c)); if (g < best) { best = g; per = c; k = kk; } }
+    rows = Math.ceil(N / per); G = Math.ceil(rows / k);
+  }
+  s.G = G;
+  const kin = ins.length, kout = outs.length, wide = G > 1 ? 1 : 0;
+  const head = 12 + 16 * (2 + kin + kout), bodyW = per * pitch - 3 * SCALE, fan = (G - 1) * 6, GL = 34 + kin * LN + wide * (fan + kin * LN + 50), GR = 34 + kout * LN + wide * (fan + kout * LN + 50);   // room for the trunk and its splitters or mergers to sit clear of the frame
   const rowH = kin * LN + 12 + bh + 12 + kout * LN;
-  const m = { ins, outs, rows, per, bw, bh, pitch, kin, kout, head, bodyW, GL, GR, rowH };
+  const m = { ins, outs, rows, per, bw, bh, pitch, kin, kout, head, bodyW, GL, GR, rowH, k, G, wide, fan };
+  m.lines = q => lines(s, q);
   m.rowTop = r => head + r * (rowH + 18);
   m.inY = (r, j) => m.rowTop(r) + j * LN + 7;
   m.bTop = r => m.rowTop(r) + kin * LN + 12;
@@ -769,7 +780,7 @@ function sizeStep(n) {
   // header table: what comes in and goes out, its rate, and the belt or pipe for the whole step and for one row
   m.labels = ins.map(q => ['in', q]).concat(outs.map(q => ['out', q])).map(([dir, q], k, all) => { const f = q[1] * s.x, rowF = f / N * per;
     return { i: q[0], dir: k === 0 || all[k - 1][0] !== dir ? dir : '', name: cut(ITEMS[q[0]].name, 24), rate: fmt(f) + unit(q[0]),
-      tier: belt(q[0], f) }; });
+      tier: m.lines(q) }; });
   m.nameW = Math.max(...m.labels.map(l => l.name.length * 6.3), 0); m.rateW = Math.max(...m.labels.map(l => l.rate.length * 6.7), 0);
   const textW = Math.max(26 + (String(N).length + s.r.bld.length) * 9.5 + Math.min(30, s.r.name.length) * 6.6, 78 + m.nameW + 10 + m.rateW + 12 + Math.max(...m.labels.map(l => l.tier.length * 6.7), 0) + 12);
   n.m = m; n.w = Math.max(300, GL + bodyW + GR, textW); n.h = m.rowTop(rows - 1) + rowH + 10;
@@ -790,9 +801,17 @@ function drawStep(n, no) {
       `<g class="it" data-i="${l.i}" style="--c:${lineCol(l.i)}"><path class="run${ITEMS[l.i].liquid ? ' pipe' : ''}" d="M${X + 40},${y - 4} H${X + 68}"/></g>
       <text class="t2" x="${X + 78}" y="${y}">${esc(l.name)}</text><text class="rate" x="${xr}" y="${y}" text-anchor="end">${l.rate}</text><text class="t3" x="${xr + 12}" y="${y}">${l.tier}</text>`; });
   m.ins.forEach((q, j) => {
-    const i = q[0], f = q[1] * s.x, liquid = ITEMS[i].liquid, multi = f > capOf(i) + 1e-6, xh = X + 16 + j * LN, px = k => bx(k) + m.bw * (j + 1) / (m.kin + 1);
-    const trunk = [`M${X},${Y + m.inY(0, j)} H${xh}`]; let tx = '';
-    if (m.rows > 1) { trunk.push(`M${xh},${Y + m.inY(0, j)} V${Y + m.inY(m.rows - 1, j)}`); if (!multi) for (let r = 0; r < m.rows - 1; r++) tx += mark(liquid, false, xh, Y + m.inY(r, j)); }
+    const i = q[0], f = q[1] * s.x, liquid = ITEMS[i].liquid, multi = f > capOf(i) + 1e-6, xh = X + 16 + j * LN + m.wide * (m.fan + m.kin * LN + 50), px = k => bx(k) + m.bw * (j + 1) / (m.kin + 1);
+    const split = multi && m.G > 1, xb = X + 12 + m.fan + j * LN;
+    const trunk = split ? [] : [`M${X},${Y + m.inY(0, j)} H${xh}`]; let tx = '', groups = '';
+    if (split) {
+      // one line per belt: each comes in on its own, runs down beside the others, and turns in to feed its own rows
+      for (let g = 0; g < m.G; g++) {
+        const r0 = g * m.k, r1 = Math.min(m.rows - 1, r0 + m.k - 1), y0 = Y + m.inY(r0, j), gf = f / N * Math.min(m.k * m.per, N - r0 * m.per), xg = xb - g * 6, yp = Y + m.inY(0, j) + g * 6; let gx = '';
+        for (let r = r0; r < r1; r++) gx += mark(liquid, false, xh, Y + m.inY(r, j));
+        groups += lineGroup(i, gf, [`M${X},${yp} H${xg} V${y0} H${xh}`].concat(r1 > r0 ? [`M${xh},${y0} V${Y + m.inY(r1, j)}`] : []), gx) + `<text class="t4" x="${xh - 8}" y="${y0 - 4}" text-anchor="end">${fmt(gf)}${unit(i)}</text>`;
+      }
+    } else if (m.rows > 1) { trunk.push(`M${xh},${Y + m.inY(0, j)} V${Y + m.inY(m.rows - 1, j)}`); if (!multi) for (let r = 0; r < m.rows - 1; r++) tx += mark(liquid, false, xh, Y + m.inY(r, j)); }
     const ds = []; let ex = '';
     for (let r = 0; r < m.rows; r++) {
       const c = m.count(r), ly = Y + m.inY(r, j), top = Y + m.bTop(r);
@@ -800,7 +819,7 @@ function drawStep(n, no) {
       for (let k = 0; k < c - 1; k++) { ds.push(`M${px(k)},${ly} V${top}`); ex += mark(liquid, false, px(k), ly); }
       ex += arrowR((xh + px(0)) / 2 + 5, ly);
     }
-    o += lineGroup(i, f / N * m.per, ds, ex) + lineGroup(i, f, trunk, tx, { multi });   // trunk last, so its splitters sit on top
+    o += lineGroup(i, f / N * m.per, ds, ex) + lineGroup(i, f, trunk, tx, { multi }) + groups;   // trunk last, so its splitters sit on top
   });
   m.outs.slice().reverse().forEach((q, jr) => {
     const j = m.kout - 1 - jr, i = q[0], f = q[1] * s.x, liquid = ITEMS[i].liquid, multi = f > capOf(i) + 1e-6;
@@ -812,9 +831,17 @@ function drawStep(n, no) {
       for (let k = 1; k < c; k++) { ds.push(`M${px(k)},${bot} V${ly}`); ex += mark(liquid, true, px(k), ly); }
       ex += arrowR((px(c - 1) + xc) / 2 + 5, ly);
     }
-    const trunk = [`M${xc},${Y + m.outY(0, j)} H${X + n.w}`]; let tx = '';
-    if (m.rows > 1) { trunk.push(`M${xc},${Y + m.outY(0, j)} V${Y + m.outY(m.rows - 1, j)}`); if (!multi) for (let r = 0; r < m.rows - 1; r++) tx += mark(liquid, true, xc, Y + m.outY(r, j)); }
-    o += lineGroup(i, f / N * m.per, ds, ex) + lineGroup(i, f, trunk, tx, { multi });
+    const split = multi && m.G > 1, xe = xc + m.kout * LN + 44;
+    const trunk = split ? [] : [`M${xc},${Y + m.outY(0, j)} H${X + n.w}`]; let tx = '', groups = '';
+    if (split) {
+      // one line per belt: each collects its own rows, then runs up beside the others and leaves on its own
+      for (let g = 0; g < m.G; g++) {
+        const r0 = g * m.k, r1 = Math.min(m.rows - 1, r0 + m.k - 1), y0 = Y + m.outY(r0, j), gf = f / N * Math.min(m.k * m.per, N - r0 * m.per), xg = xe + g * 6, yp = Y + m.outY(0, j) + g * 6; let gx = '';
+        for (let r = r0; r < r1; r++) gx += mark(liquid, true, xc, Y + m.outY(r, j));
+        groups += lineGroup(i, gf, [`M${xc},${y0} H${xg} V${yp} H${X + n.w}`].concat(r1 > r0 ? [`M${xc},${y0} V${Y + m.outY(r1, j)}`] : []), gx) + `<text class="t4" x="${xc + 8}" y="${y0 - 4}">${fmt(gf)}${unit(i)}</text>`;
+      }
+    } else if (m.rows > 1) { trunk.push(`M${xc},${Y + m.outY(0, j)} V${Y + m.outY(m.rows - 1, j)}`); if (!multi) for (let r = 0; r < m.rows - 1; r++) tx += mark(liquid, true, xc, Y + m.outY(r, j)); }
+    o += lineGroup(i, f / N * m.per, ds, ex) + lineGroup(i, f, trunk, tx, { multi }) + groups;
   });
   for (let k = 0; k < N; k++) {
     const r = Math.floor(k / m.per), x = bx(k - r * m.per), y = Y + m.bTop(r), odd = s.groups.length > 1;
@@ -929,6 +956,8 @@ function drawLayout(p) {
 // ---------- sheet ----------
 const BELTS = [60, 120, 270, 480, 780, 1200], PIPES = [300, 600];
 // smallest belt or pipe tier that carries v per minute, within what the player has; several side by side if one is not enough
+// belts or pipes for one item of a step: the step's own belt count when its rows are grouped onto separate belts
+const lines = (s, q) => s.G > 1 && q[0] !== POWER && q[1] * s.x > capOf(q[0]) + 1e-6 ? `${s.G} ${ITEMS[q[0]].liquid ? 'pipes' : 'belts'}` : belt(q[0], q[1] * s.x);
 function belt(i, v) {
   if (i === POWER) return '';
   const n = Math.ceil(v / capOf(i) - 1e-6);
@@ -947,12 +976,12 @@ function renderSheet() {
   lastOrder = order;
   const nb = p.steps.reduce((a, s) => a + s.n, 0);
   const inTxt = [...supply].map(([i, v]) => `${ITEMS[i].name} ${fmt(v)}${unit(i)}`).join(' + ');
-  const io = (list, x) => `<div class="io">${list.map(q => `<span><b>${fmt(q[1] * x)}</b> ${esc(q[0] === POWER ? 'MW' : ITEMS[q[0]].name)}${belt(q[0], q[1] * x) ? ` <i class="belt">${belt(q[0], q[1] * x)}</i>` : ''}</span>`).join('')}</div>`;
+  const io = (list, x, s) => `<div class="io">${list.map(q => `<span><b>${fmt(q[1] * x)}</b> ${esc(q[0] === POWER ? 'MW' : ITEMS[q[0]].name)}${lines(s, q) ? ` <i class="belt">${lines(s, q)}</i>` : ''}</span>`).join('')}</div>`;
   const rows = order.map((s, k) => {
     const main = s.r.outs[0];
     return `<tr data-step="${k + 1}" tabindex="0" title="Show this step on the layout"><td class="chk"><input type="checkbox" aria-label="Built: ${esc(s.r.name)}"></td><td class="num">${k + 1}</td><td><span class="cnt">${s.n}×</span> ${esc(s.r.bld)}<div class="dim">${s.clockText.replace(/\b(?!100%)([\d.]+)%/g, '<button type="button" class="cp" data-copy="$1" title="Copy $1 to paste into the clock speed box">$1%</button>')}${s.r.amp ? `<br>output doubled, ${s.r.amp} Somersloop${s.r.amp > 1 ? 's' : ''} each` : ''}</div></td>
       <td>${esc(s.r.name)}${s.r.alt ? ' <span class="dim">alt</span>' : ''}</td>
-      <td>${io(s.r.ins, s.x)}</td><td>${io(s.r.outs, s.x)}</td><td class="num">${s.r.gen ? '+' + fmt(s.r.outs[0][1] * s.x) : fmt(s.mw)} MW</td></tr>`;
+      <td>${io(s.r.ins, s.x, s)}</td><td>${io(s.r.outs, s.x, s)}</td><td class="num">${s.r.gen ? '+' + fmt(s.r.outs[0][1] * s.x) : fmt(s.mw)} MW</td></tr>`;
   }).join('');
   const left = [...supply].map(([i, v]) => [i, v - (p.used.get(i) || 0)]);
   const leftChips = left.map(([i, v]) => v > 1e-4 ? `<span class="chip warn">${esc(ITEMS[i].name)} <b>${fmt(v)}${unit(i)}</b> unused</span>` : '').join('');
@@ -1077,7 +1106,7 @@ function copyPlan() {
   const nm = p.target === POWER ? 'Power' : ITEMS[p.target].name;
   let t = `${nm}: ${fmt(p.rate)}${unit(p.target)}\nFrom: ${[...supplyMap()].map(([i, v]) => `${ITEMS[i].name} ${fmt(v)}${unit(i)}`).join(' + ')}\n\n`;
   lastOrder.forEach((s, k) => {
-    t += `${k + 1}. ${s.n}x ${s.r.bld} (${s.clockText})${s.r.amp ? ` + ${s.r.amp} Somersloops each` : ''} - ${s.r.name}\n   in:  ${s.r.ins.map(q => `${fmt(q[1] * s.x)} ${ITEMS[q[0]].name}${belt(q[0], q[1] * s.x) ? ' (' + belt(q[0], q[1] * s.x) + ')' : ''}`).join(', ')}\n   out: ${s.r.outs.map(q => q[0] === POWER ? `${fmt(q[1] * s.x)} MW` : `${fmt(q[1] * s.x)} ${ITEMS[q[0]].name}${belt(q[0], q[1] * s.x) ? ' (' + belt(q[0], q[1] * s.x) + ')' : ''}`).join(', ')}\n`;
+    t += `${k + 1}. ${s.n}x ${s.r.bld} (${s.clockText})${s.r.amp ? ` + ${s.r.amp} Somersloops each` : ''} - ${s.r.name}\n   in:  ${s.r.ins.map(q => `${fmt(q[1] * s.x)} ${ITEMS[q[0]].name}${lines(s, q) ? ' (' + lines(s, q) + ')' : ''}`).join(', ')}\n   out: ${s.r.outs.map(q => q[0] === POWER ? `${fmt(q[1] * s.x)} MW` : `${fmt(q[1] * s.x)} ${ITEMS[q[0]].name}${lines(s, q) ? ' (' + lines(s, q) + ')' : ''}`).join(', ')}\n`;
   });
   t += `\nPower use: ${fmt(p.powerUse)} MW`;
   const b = $('copy');

@@ -200,7 +200,7 @@ function planOnce(supply, free, allowed, target, M, budget, cap) {
   const res = simplex(A, b, c);
   if (res.unbounded) return { unbounded: true };
   const steps = [];
-  recs.forEach((r, j) => { if (res.x[j] > EPS) steps.push({ r, x: res.x[j] }); });
+  recs.forEach((r, j) => { if (res.x[j] > 2e-6) steps.push({ r, x: res.x[j] }); });   // below this a step rounds to no buildings
   // item balance
   const prod = new Map(), cons = new Map();
   const add = (m, i, v) => m.set(i, (m.get(i) || 0) + v);
