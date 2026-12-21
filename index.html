@@ -748,6 +748,14 @@ function lineGroup(i, f, ds, extra, o) {
 const mark = (liquid, hollow, x, y) => liquid ? `<circle class="jn" cx="${x}" cy="${y}" r="4.5"/>` : `<rect class="${hollow ? 'mg' : 'sp'}" x="${x - 4.5}" y="${y - 4.5}" width="9" height="9"/>`;
 const arrowR = (x, y) => `<path class="arr" d="M${x - 8},${y - 4.5} L${x},${y} L${x - 8},${y + 4.5} Z"/>`;
 
+// How many separate belts a connection is drawn as, or 0 for a single line. Only where both ends agree on the count.
+const splitQ = (n, item) => n.kind === 'rec' && n.step.G > 1 && n.step.r.ins.concat(n.step.r.outs).some(q => q[0] === item && q[1] * n.step.x > capOf(item) + 1e-6);
+function ribbon(r) {
+  if (!r.dests || r.dests.length !== 1 || !splitQ(r.a, r.item)) return 0;
+  const N = r.a.step.G, b = r.dests[0].b;
+  if (N > 8) return 0;
+  return b.kind === 'out' || b.kind === 'by' ? N : splitQ(b, r.item) && b.step.G === N ? N : 0;
+}
 // Size one step: fold its buildings into rows so no row is too long and no row needs more than one belt or pipe per item.
 function sizeStep(n) {
   const s = n.step, N = s.n, [wm, dm] = SIZE[s.r.bld] || [10, 10];
@@ -909,16 +917,19 @@ function drawLayout(p) {
   const chanW = chan.map(rs => {
     rs.forEach(r => { if (r.dests) { const ys = [r.ys].concat(r.dests.map(d => d.y)); r.lo = Math.min(...ys); r.hi = Math.max(...ys); } });
     const lanes = [];
-    rs.slice().sort((a, b) => (a.hi - a.lo) - (b.hi - b.lo)).forEach(r => {
+    rs.forEach(r => { r.rib = ribbon(r); });
+    rs.filter(r => !r.rib).sort((a, b) => (a.hi - a.lo) - (b.hi - b.lo)).forEach(r => {
       let k = lanes.findIndex(l => l.every(o => o.hi < r.lo - 8 || o.lo > r.hi + 8));
       if (k < 0) { k = lanes.length; lanes.push([]); }
       lanes[k].push(r); r.lane = k;
     });
-    return rs.length ? 30 + lanes.length * LN : 14;
+    let extra = 0;
+    rs.forEach(r => { if (r.rib) { r.rx = 16 + lanes.length * LN + extra; extra += (r.rib - 1) * 6 + LN; } });
+    return rs.length ? 30 + lanes.length * LN + extra : 14;
   });
   const colX = []; let x = PAD;
   for (let l = 0; l < L; l++) { x += chanW[l]; colX.push(x); cols[l].forEach(n => n.x = x); x += colW[l]; }
-  const laneX = (l, r) => (l < L ? colX[l] - chanW[l] : x) + 16 + r.lane * LN;
+  const laneX = (l, r) => (l < L ? colX[l] - chanW[l] : x) + (r.rib ? r.rx : 16 + r.lane * LN);
   const W = x + chanW[L] + PAD, Ht = bottom + backs.length * LN + PAD;
   let svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${Ht}" viewBox="0 0 ${W} ${Ht}" role="img" aria-label="Floor plan of the build with every building, splitter, merger and junction placed">
     <defs><pattern id="fgrid" width="${8 * SCALE}" height="${8 * SCALE}" patternUnits="userSpaceOnUse"><path class="gridl" d="M${8 * SCALE},0 H0 V${8 * SCALE}"/></pattern></defs>`;
@@ -926,6 +937,15 @@ function drawLayout(p) {
   const startX = n => n.kind === 'dummy' ? n.x : isJ(n) ? n.x + 6 : n.x + n.w;
   for (let l = 0; l <= L; l++) for (const r of chan[l]) {
     if (!r.dests) continue;
+    if (r.rib) {
+      // separate belts stay separate all the way: one line each, side by side, nested round the corners so none cross
+      const N = r.rib, d = r.dests[0], st = r.a.step; d.b.belts = N; const mid = d.b.kind !== 'rec', y1 = g => d.y + (mid ? g - (N - 1) / 2 : g) * 6, down = y1(0) > r.ys;
+      for (let g = 0; g < N; g++) {
+        const gf = r.f * Math.min(r.a.m.k * r.a.m.per, st.n - g * r.a.m.k * r.a.m.per) / st.n, gx = laneX(l, r) + (down ? N - 1 - g : g) * 6;
+        svg += lineGroup(r.item, gf, [`M${startX(r.a)},${r.ys + g * 6} H${gx} V${y1(g)} H${d.b.x - 7}`], arrowR(d.b.x, y1(g)));
+      }
+      continue;
+    }
     const lx = laneX(l, r), ds = [`M${startX(r.a)},${r.ys} H${lx}`, `M${lx},${r.lo} V${r.hi}`]; let ex = '';
     for (const d of r.dests) {
       const xe = d.b.kind === 'dummy' ? d.b.x + d.b.w : isJ(d.b) ? d.b.x + 6 : d.b.x;
@@ -946,7 +966,7 @@ function drawLayout(p) {
     if (isJ(n)) { svg += `<g class="it" data-i="${n.item}" style="--c:${lineCol(n.item)}"><circle class="jn" cx="${n.x + 6}" cy="${n.y + 6}" r="6"/></g>`; continue; }
     const nm = n.item === POWER ? 'Power grid' : ITEMS[n.item].name, rate = `${fmt(n.amt)}${unit(n.item)}`;
     const lines = n.kind === 'dev' ? [n.dev, `${cut(nm, 14)} ${rate}`].concat(n.dev === 'Smart splitter' ? ['leftover on Overflow'] : n.dev === 'Priority junction' ? [`${fmt(n.recycled)} recycled, used first`] : [])
-      : [cut(nm, 20), `${rate} · ${n.kind === 'src' ? 'input' : n.kind === 'out' ? 'output' : 'leftover'}`];
+      : [cut(nm, 20), `${rate} · ${n.kind === 'src' ? 'input' : n.kind === 'out' ? 'output' : 'leftover'}${n.belts ? ` · ${n.belts} ${ITEMS[n.item].liquid ? 'pipes' : 'belts'}` : ''}`];
     svg += `<g class="n n-${n.kind}"><rect class="n-box" x="${n.x}" y="${n.y}" width="${n.w}" height="${n.h}" rx="${n.kind === 'dev' ? 10 : 2}"/>` +
       lines.map((t, k) => `<text class="${k ? 't3' : 't1'}" x="${n.x + 12}" y="${n.y + n.h / 2 - (lines.length - 1) * 8 + 5 + k * 16}">${esc(t)}</text>`).join('') + '</g>';
   }
