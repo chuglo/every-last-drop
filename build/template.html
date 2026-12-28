@@ -89,6 +89,14 @@ details.alts summary { cursor: pointer; color: var(--muted); }
 .main { display: grid; grid-template-columns: 330px minmax(0, 1fr); gap: 16px; align-items: start; }
 .main.solo { grid-template-columns: minmax(0, 1fr); }
 [hidden] { display: none !important; }
+.bal-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 12px; margin-bottom: 18px; }
+.bal-card { border: 1px solid var(--line); background: var(--paper); padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; }
+.bal-card h4 { margin: 0; font-family: var(--display); font-size: 20px; font-weight: 700; letter-spacing: .04em; }
+.bal-card h4 small { font: 400 12px var(--mono); color: var(--muted); letter-spacing: 0; margin-left: 8px; }
+.bal-card svg { display: block; max-width: 100%; height: auto; margin: 4px 0; }
+.bal-card p { margin: 0; font-size: 13px; color: var(--muted); }
+#bal h3 { margin: 0 0 8px; }
+#bal > p { margin: 0 0 14px; }
 .setups { margin-left: auto; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .setups input { width: 170px; }
 .rate .cap { font: 400 13px var(--body); color: var(--warn); margin-right: 8px; }
@@ -207,8 +215,9 @@ footer { color: var(--muted); font-size: 12px; }
 <div class="wrap">
   <header>
     <h1>Every Last Drop</h1>
-    <p>Start from what you have, or from what you want.</p>
-    <div class="setups">
+    <p id="tagline">Start from what you have, or from what you want.</p>
+    <nav class="seg" aria-label="Pages"><button type="button" id="nav-plan" aria-pressed="true">Planner</button><button type="button" id="nav-bal" aria-pressed="false">Load balancers</button></nav>
+    <div class="setups" id="setups-bar">
       <select id="setups" aria-label="Saved setups"></select>
       <input type="text" id="setup-name" placeholder="Name this setup" aria-label="Setup name" maxlength="40">
       <button type="button" id="setup-save">Save</button>
@@ -217,7 +226,7 @@ footer { color: var(--muted); font-size: 12px; }
     </div>
   </header>
 
-  <section class="panel" aria-labelledby="h-in">
+  <section class="panel" id="plan-in" aria-labelledby="h-in">
     <div class="panel-head">
       <div class="seg" role="group" aria-label="Start from">
         <button type="button" id="mode-have" aria-pressed="true">What I have</button><button type="button" id="mode-want" aria-pressed="false">What I want</button>
@@ -250,7 +259,7 @@ footer { color: var(--muted); font-size: 12px; }
     </details>
   </section>
 
-  <div class="main">
+  <div class="main" id="plan-main">
     <section class="panel rail" id="rail" aria-labelledby="h-t">
       <div class="panel-head">
         <h2 id="h-t">What to make</h2>
@@ -266,6 +275,8 @@ footer { color: var(--muted); font-size: 12px; }
 
     <section class="panel sheet" id="sheet" aria-live="polite"></section>
   </div>
+
+  <section class="panel" id="bal" hidden></section>
 
   <footer>Unofficial fan tool · recipe rates checked against game version 1.2</footer>
 </div>
@@ -927,6 +938,82 @@ $('setup-del').onclick = () => { const all = setups(); delete all[S.name]; delet
 
 $('reset').onclick = () => { S = JSON.parse(JSON.stringify(DEFAULT)); $('t-q').value = ''; $('alt-q').value = ''; renderInputs(); renderAlts(); recompute(); renderSetups(); };
 
+// ---------- load balancer examples ----------
+const frac = (a, b) => { const g = (x, y) => y ? g(y, x % y) : x, d = g(a, b); return b / d === 1 ? String(a / d) : `${a / d}/${b / d}`; };
+const bsvg = (w, h, body) => `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" role="img"><g class="it" style="--c:var(--ink)">${body}</g></svg>`;
+const bline = (d, ret) => `<g${ret ? ' class="ret"' : ''}><path class="halo" d="${d}"/><path class="run" d="${d}"/></g>`;
+// One belt into n equal belts. Splitters only make halves and thirds, so other counts split into the next size up and loop the spare belts back.
+function balSplit(n) {
+  let K = n; const fac = k => { const f = []; while (k % 2 === 0) { f.push(2); k /= 2; } while (k % 3 === 0) { f.push(3); k /= 3; } return k === 1 ? f : null; };
+  while (!fac(K)) K++;
+  const f = fac(K), loops = K - n, RH = 24, DX = 62, x0 = loops ? 78 : 44, top = 14;
+  const leafY = i => top + i * RH, depth = f.length, xl = x0 + depth * DX;
+  let lines = '', marks = '', count = 0, splitters = 0;
+  const node = (d, lo, hi) => {   // draws the subtree over leaves lo..hi-1 and returns its y
+    if (d === depth) return leafY(lo);
+    const span = (hi - lo) / f[d], ys = []; for (let c = 0; c < f[d]; c++) ys.push(node(d + 1, lo + c * span, lo + (c + 1) * span));
+    const x = x0 + d * DX, y = (ys[0] + ys[ys.length - 1]) / 2; splitters++;
+    ys.forEach(cy => { lines += bline(`M${x},${y} H${x + 22} V${cy} H${x + DX}`); });
+    marks += mark(false, false, x, y);
+    return y;
+  };
+  const yin = node(0, 0, K), bottom = leafY(K - 1) + 22;
+  let out = '';
+  for (let i = 0; i < K; i++) {
+    const y = leafY(i), k = i - n;
+    if (k < 0) { out += bline(`M${xl},${y} H${xl + 30}`) + arrowR(xl + 38, y) + `<text class="t3" x="${xl + 44}" y="${y + 4}">${frac(1, n)}</text>`; continue; }
+    const xr = xl + 14 + k * 10, yb = bottom + k * 10, xm = x0 - 26 - k * 16;   // spare belt: round the bottom and back into the input through a merger
+    out += bline(`M${xl},${y} H${xr} V${yb} H${xm} V${yin}`, true); marks += mark(false, true, xm, yin);
+  }
+  const body = bline(`M6,${yin} H${x0}`) + lines + out + marks + `<text class="t3" x="6" y="${yin - 8}">1</text>`;
+  const note = loops ? `Split into ${K} and loop ${loops === 1 ? 'one belt' : loops + ' belts'} back. The belt between the merger and the first splitter carries ${frac(K, n)} of the input, so keep the input at or under ${frac(n, K)} of the belt's limit.` : '';
+  return { title: `1 → ${n}`, parts: `${splitters} splitter${splitters > 1 ? 's' : ''}${loops ? `, ${loops} merger${loops > 1 ? 's' : ''}` : ''}`, svg: bsvg(xl + 78, bottom + (loops ? loops * 10 : -8), body), note };
+}
+// n belts into m equal belts: split every input m ways, then give every output one share of each input.
+function balMix(n, m) {
+  const RH = 46, rows = Math.max(n, m), y = (i, c) => 22 + (i + (rows - c) / 2) * RH, xs = 70, xg = 210;
+  let b = '', marks = '';
+  for (let i = 0; i < n; i++) { b += bline(`M6,${y(i, n)} H${xs}`); for (let j = 0; j < m; j++) b += bline(`M${xs},${y(i, n)} L${xg},${y(j, m)}`); marks += mark(false, false, xs, y(i, n)); }
+  for (let j = 0; j < m; j++) { b += bline(`M${xg},${y(j, m)} H${xg + 40}`) + arrowR(xg + 48, y(j, m)) + `<text class="t3" x="${xg + 54}" y="${y(j, m) + 4}">${frac(n, m)}</text>`; marks += mark(false, true, xg, y(j, m)); }
+  for (let i = 0; i < n; i++) b += `<text class="t3" x="6" y="${y(i, n) - 8}">1</text>`;
+  return { title: `${n} → ${m}`, parts: `${n} splitter${n > 1 ? 's' : ''}, ${m} merger${m > 1 ? 's' : ''}`, svg: bsvg(xg + 92, 22 + rows * RH - 14, b + marks),
+    note: `Every output gets a share of every input, so the outputs stay equal even when the inputs are not.${n > m ? ' Each output carries more than one input belt, so the inputs must be slow enough to fit.' : ''}` };
+}
+function balOther() {
+  const box = (x, y, t) => `<rect class="bld" x="${x - 13}" y="${y}" width="26" height="22" rx="2"/>${t ? `<text class="t4" x="${x}" y="${y + 14}" text-anchor="middle">${t}</text>` : ''}`;
+  let a = bline('M6,20 H216'), am = '';
+  [60, 112, 164].forEach(x => { a += bline(`M${x},20 V46`) + box(x, 46); am += mark(false, false, x, 20); });
+  a += bline('M216,20 V46') + box(216, 46);
+  let b = bline('M6,20 H164'), bm = '';
+  [60, 112].forEach(x => { b += bline(`M${x},20 V46`) + box(x, 46); bm += mark(false, false, x, 20); });
+  b += bline('M164,20 V46') + box(164, 46) + bline('M164,20 H232') + box(245, 9, 'SINK') + `<rect class="sp" x="158" y="14" width="12" height="12"/><text class="t3" x="174" y="12">overflow</text>`;
+  const c = bline('M6,34 H70') + bline('M70,34 H100 V14 H150') + arrowR(158, 14) + bline('M70,34 H130') + bline('M70,34 H100 V54 H130 V34') + bline('M130,34 H150') + arrowR(158, 34) +
+    mark(false, false, 70, 34) + mark(false, true, 130, 34) + `<text class="t3" x="164" y="18">1/3</text><text class="t3" x="164" y="38">2/3</text><text class="t3" x="6" y="26">1</text>`;
+  return [
+    { title: 'Manifold', parts: 'one splitter per building', svg: bsvg(250, 76, a + am), note: 'A row of splitters along one belt. The first buildings fill up first, then the rest catch up, and after a few minutes every building runs full. Easiest to build and extend. This is what the planner draws.' },
+    { title: 'Overflow', parts: 'smart splitter', svg: bsvg(264, 76, b + bm), note: 'Put a Smart Splitter at the end of a line and set one output to Overflow. Whatever the buildings cannot take goes to an AWESOME Sink, so the line never backs up.' },
+    { title: 'Uneven split', parts: '1 splitter, 1 merger', svg: bsvg(200, 70, c), note: 'Split three ways and merge two of the belts back together for a 1/3 and 2/3 split. The same trick with more splitters gives other fractions.' }];
+}
+function renderBal() {
+  const card = c => `<div class="bal-card"><h4>${c.title}<small>${c.parts}</small></h4>${c.svg}${c.note ? `<p>${c.note}</p>` : ''}</div>`;
+  $('bal').innerHTML = `
+    <p>A load balancer shares belts out evenly from the first item. A splitter can only make equal halves or thirds, so every balancer is built from those two moves.
+      <b>■</b> is a splitter, <b>□</b> is a merger, and a dotted line is a belt looped back. Fractions are shares of one input belt.</p>
+    <h3>Split one belt evenly</h3><div class="bal-grid">${[2, 3, 4, 5, 6, 7, 8, 9, 10, 12].map(n => card(balSplit(n))).join('')}</div>
+    <h3>Balance several belts</h3><div class="bal-grid">${[[2, 2], [2, 3], [3, 2], [3, 3]].map(([n, m]) => card(balMix(n, m))).join('')}</div>
+    <h3>Other belt patterns</h3><div class="bal-grid">${balOther().map(card).join('')}</div>`;
+}
+function showPage() {
+  const bal = location.hash === '#balancers';
+  $('nav-plan').setAttribute('aria-pressed', !bal); $('nav-bal').setAttribute('aria-pressed', bal);
+  $('plan-in').hidden = $('plan-main').hidden = $('setups-bar').hidden = bal; $('bal').hidden = !bal;
+  $('tagline').textContent = bal ? 'Ways to split and share belts evenly.' : 'Start from what you have, or from what you want.';
+  if (bal && !$('bal').innerHTML) renderBal();
+}
+$('nav-plan').onclick = () => { location.hash = ''; showPage(); };
+$('nav-bal').onclick = () => { location.hash = 'balancers'; showPage(); };
+window.addEventListener('hashchange', showPage);
+
 // ---------- boot ----------
 function start(snap) {
   let saved = snap && snap.inputs ? snap : null;
@@ -937,7 +1024,7 @@ function start(snap) {
     S = Object.assign({}, DEFAULT, saved);
     if (!S.want || !ITEMS[S.want.item]) S.want = { item: null, rate: +(S.want && S.want.rate) || 10 };
   }
-  renderInputs(); renderAlts(); recompute(); renderSetups();
+  renderInputs(); renderAlts(); recompute(); renderSetups(); showPage();
 }
 window.claude?.hot?.snapshot?.(() => S);
 window.claude?.hot?.ready ? window.claude.hot.ready(start) : start(window.claude?.hot?.data ?? {});

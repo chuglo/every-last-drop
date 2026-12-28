@@ -4,6 +4,8 @@ An input-first production planner for the game Satisfactory. Enter the resource 
 
 It also works the other way round: pick an item and a rate, and it works out the raw resources and the build that makes it, spending the scarcest resources most carefully.
 
+A second page, Load balancers, shows drawn examples of even splits (1 to 2 up to 1 to 12), multi-belt balancers, manifolds and overflow.
+
 Open `index.html` in a browser. It is a single self-contained file.
 
 ## Changing it
