@@ -968,7 +968,7 @@ function balSplit(n) {
     out += bline(`M${xl},${y} H${xr} V${yb} H${xm} V${yin}`, true); marks += mark(false, true, xm, yin);
   }
   const body = bline(`M6,${yin} H${x0}`) + lines + out + marks + `<text class="t3" x="6" y="${yin - 8}">1</text>`;
-  const note = loops ? `Split into ${K} and loop ${loops === 1 ? 'one belt' : loops + ' belts'} back. The belt between the merger and the first splitter carries ${frac(K, n)} of the input, so keep the input at or under ${frac(n, K)} of the belt's limit.` : '';
+  const note = loops ? `Splits into ${K} and loops ${loops} back. Input at most ${frac(n, K)} of the belt's limit.` : '';
   return { title: `1 → ${n}`, parts: `${splitters} splitter${splitters > 1 ? 's' : ''}${loops ? `, ${loops} merger${loops > 1 ? 's' : ''}` : ''}`, svg: bsvg(xl + 78, bottom + (loops ? loops * 10 : -8), body), note };
 }
 // n belts into m equal belts: split every input m ways, then give every output one share of each input.
@@ -979,7 +979,7 @@ function balMix(n, m) {
   for (let j = 0; j < m; j++) { b += bline(`M${xg},${y(j, m)} H${xg + 40}`) + arrowR(xg + 48, y(j, m)) + `<text class="t3" x="${xg + 54}" y="${y(j, m) + 4}">${frac(n, m)}</text>`; marks += mark(false, true, xg, y(j, m)); }
   for (let i = 0; i < n; i++) b += `<text class="t3" x="6" y="${y(i, n) - 8}">1</text>`;
   return { title: `${n} → ${m}`, parts: `${n} splitter${n > 1 ? 's' : ''}, ${m} merger${m > 1 ? 's' : ''}`, svg: bsvg(xg + 92, 22 + rows * RH - 14, b + marks),
-    note: n > m ? 'Each output carries more than one input belt, so the inputs must be slow enough to fit.' : '' };
+    note: n > m ? `Each input at most ${frac(m, n)} of the belt's limit.` : '' };
 }
 function balOther() {
   const box = (x, y, t) => `<rect class="bld" x="${x - 13}" y="${y}" width="26" height="22" rx="2"/>${t ? `<text class="t4" x="${x}" y="${y + 14}" text-anchor="middle">${t}</text>` : ''}`;
@@ -992,18 +992,17 @@ function balOther() {
   const c = bline('M6,34 H70') + bline('M70,34 H100 V14 H150') + arrowR(158, 14) + bline('M70,34 H130') + bline('M70,34 H100 V54 H130 V34') + bline('M130,34 H150') + arrowR(158, 34) +
     mark(false, false, 70, 34) + mark(false, true, 130, 34) + `<text class="t3" x="164" y="18">1/3</text><text class="t3" x="164" y="38">2/3</text><text class="t3" x="6" y="26">1</text>`;
   return [
-    { title: 'Manifold', parts: 'one splitter per building', svg: bsvg(250, 76, a + am), use: 'the belt carries at least what the buildings need. This covers most factories.', note: 'A row of splitters along one belt. The first buildings fill up first, then the rest catch up, and after a few minutes every building runs full. Easiest to build and extend. This is what the planner draws.' },
-    { title: 'Overflow', parts: 'smart splitter', svg: bsvg(264, 76, b + bm), use: 'a line must never back up, such as a byproduct that would stop the buildings making it, or spare output you want turned into sink points.', note: 'Put a Smart Splitter at the end of a line and set one output to Overflow. Whatever the buildings cannot take goes to an AWESOME Sink, so the line never backs up.' },
-    { title: 'Uneven split', parts: '1 splitter, 1 merger', svg: bsvg(200, 70, c), use: 'a fixed share of a belt should go somewhere else, such as a third of the ingots to a second product.', note: 'Split three ways and merge two of the belts back together for a 1/3 and 2/3 split. The same trick with more splitters gives other fractions.' }];
+    { title: 'Manifold', parts: 'one splitter per building', svg: bsvg(250, 76, a + am), use: 'the belt carries enough for every building.', note: 'The first buildings fill first. All run full after a few minutes. The planner draws this.' },
+    { title: 'Overflow', parts: 'smart splitter', svg: bsvg(264, 76, b + bm), use: 'a line must never back up, such as a byproduct.', note: 'Smart Splitter with one output set to Overflow, into an AWESOME Sink.' },
+    { title: 'Uneven split', parts: '1 splitter, 1 merger', svg: bsvg(200, 70, c), use: 'a fixed share of a belt goes elsewhere.', note: 'Split three ways, merge two back.' }];
 }
 function renderBal() {
   const card = c => `<div class="bal-card"><h4>${c.title}<small>${c.parts}</small></h4>${c.svg}${c.use ? `<p><b>Use when</b>${c.use}</p>` : ''}${c.note ? `<p>${c.note}</p>` : ''}</div>`;
   const use = t => `<p class="use"><b>Use when</b>${t}</p>`;
   $('bal').innerHTML = `
-    <p>A load balancer shares belts out evenly from the first item. A splitter can only make equal halves or thirds, so every balancer is built from those two moves.
-      <b>■</b> is a splitter, <b>□</b> is a merger, and a dotted line is a belt looped back. Fractions are shares of one input belt.</p>
-    <h3>Split one belt evenly</h3>${use('one belt feeds several buildings or rows that should all start together, or the belt carries less than they need and the shortfall should be shared equally. A manifold would leave the last buildings empty.')}<div class="bal-grid">${[2, 3, 4, 5, 6, 7, 8, 9, 10, 12].map(n => card(balSplit(n))).join('')}</div>
-    <h3>Balance several belts</h3>${use('belts of different speeds, such as an impure and a pure node, feed several lines that should each get the same amount. Every output gets a share of every input, so the outputs stay equal even when the inputs are not.')}<div class="bal-grid">${[[2, 2], [2, 3], [3, 2], [3, 3]].map(([n, m]) => card(balMix(n, m))).join('')}</div>
+    <p><b>■</b> splitter · <b>□</b> merger · dotted line: belt looped back · fractions: share of one input belt</p>
+    <h3>Split one belt evenly</h3>${use('buildings must all start together, or the belt is short and every building should share the shortfall.')}<div class="bal-grid">${[2, 3, 4, 5, 6, 7, 8, 9, 10, 12].map(n => card(balSplit(n))).join('')}</div>
+    <h3>Balance several belts</h3>${use('belts of different speeds feed lines that need equal amounts.')}<div class="bal-grid">${[[2, 2], [2, 3], [3, 2], [3, 3]].map(([n, m]) => card(balMix(n, m))).join('')}</div>
     <h3>Other belt patterns</h3><div class="bal-grid">${balOther().map(card).join('')}</div>`;
 }
 function showPage() {
