@@ -1192,7 +1192,7 @@ function balSplit(n) {
     if (d === depth) return leafY(lo);
     const span = (hi - lo) / f[d], ys = []; for (let c = 0; c < f[d]; c++) ys.push(node(d + 1, lo + c * span, lo + (c + 1) * span));
     const x = x0 + d * DX, y = (ys[0] + ys[ys.length - 1]) / 2; splitters++;
-    ys.forEach(cy => { lines += bline(`M${x},${y} H${x + 22} V${cy} H${x + DX}`); });
+    ys.forEach(cy => { lines += bline(Math.abs(cy - y) < 1 ? `M${x},${y} H${x + DX}` : `M${x},${y} V${cy} H${x + DX}`); });   // side outputs leave the side faces and turn forward
     marks += bmark(false, x, y);
     return y;
   };
@@ -1209,13 +1209,32 @@ function balSplit(n) {
   return { title: `1 → ${n}`, parts: `${splitters} splitter${splitters > 1 ? 's' : ''}${loops ? `, ${loops} merger${loops > 1 ? 's' : ''}` : ''}`, svg: bsvg(xl + 78, bottom + (loops ? loops * 10 : -8), body), note };
 }
 // n belts into m equal belts: split every input m ways, then give every output one share of each input.
+// Drawn as it is built: belts run square to the grid, leave a splitter by its left, front or right face and enter a merger by its left, back or right face.
 function balMix(n, m) {
-  const RH = 46, rows = Math.max(n, m), y = (i, c) => 22 + (i + (rows - c) / 2) * RH, xs = 70, xg = 210;
+  const RH = 72, rows = Math.max(n, m), xs = 60, xc0 = xs + 24, xg = xc0 + n * m * 12 + 12;
+  const ys = i => 30 + (i + (rows - n) / 2) * RH, yg = j => 30 + (j + (rows - m) / 2) * RH + (n === m && n > 2 ? RH / 2 : 0);
+  const off = (k, c) => c === 1 ? 0 : c === 2 ? (k ? 12 : -12) : (k - 1) * 12;   // which face: top, front or back, bottom
   let b = '', marks = '';
-  for (let i = 0; i < n; i++) { b += bline(`M6,${y(i, n)} H${xs}`); for (let j = 0; j < m; j++) b += bline(`M${xs},${y(i, n)} L${xg},${y(j, m)}`); marks += bmark(false, xs, y(i, n)); }
-  for (let j = 0; j < m; j++) { b += bline(`M${xg},${y(j, m)} H${xg + 40}`) + arrowR(xg + 48, y(j, m)) + `<text class="t3" x="${xg + 54}" y="${y(j, m) + 4}">${frac(n, m)}</text>`; marks += bmark(true, xg, y(j, m)); }
-  for (let i = 0; i < n; i++) b += `<text class="t3" x="6" y="${y(i, n) - 8}">1</text>`;
-  return { title: `${n} → ${m}`, parts: `${n} splitter${n > 1 ? 's' : ''}, ${m} merger${m > 1 ? 's' : ''}`, svg: bsvg(xg + 92, 22 + rows * RH - 14, b + marks),
+  const cons = [];
+  for (let i = 0; i < n; i++) for (let j = 0; j < m; j++) {
+    // 2 into 2 is built with the straight-through belts on the front faces and one pair crossing between them
+    const two = n === 2 && m === 2, yl = ys(i) + (two ? (i === j ? 0 : i ? -12 : 12) : off(j, m)), yr = yg(j) + (two ? (i === j ? 0 : j ? -12 : 12) : off(i, n));
+    cons.push({ i, j, yl, yr });
+  }
+  const turn = cons.filter(c => Math.abs(c.yl - c.yr) > 1).sort((a, b) => a.yr > a.yl !== b.yr > b.yl ? (a.yr > a.yl ? -1 : 1) : a.yr > a.yl ? b.yl - a.yl : a.yl - b.yl);
+  turn.forEach((c, k) => { c.xc = xc0 + k * 12; });
+  for (const c of cons) {
+    const sy = ys(c.i), ty = yg(c.j);
+    if (n === 2 && m === 2 && c.i !== c.j) {   // the two side belts swap lanes between the straight ones and cross once
+      const mid = (ys(0) + ys(1)) / 2, xm = (xs + xg) / 2;
+      b += bline(c.i === 0 ? `M${xs},${sy} V${mid - 8} H${xg} V${ty}` : `M${xs},${sy} V${mid + 8} H${xm} V${ty + 14} H${xg} V${ty}`);
+      continue;
+    }
+    b += bline(`M${xs},${sy}` + (c.yl !== sy ? ` V${c.yl}` : '') + (c.xc ? ` H${c.xc} V${c.yr}` : '') + ` H${xg}` + (c.yr !== ty ? ` V${ty}` : ''));
+  }
+  for (let i = 0; i < n; i++) { b += bline(`M6,${ys(i)} H${xs}`) + `<text class="t3" x="6" y="${ys(i) - 8}">1</text>`; marks += bmark(false, xs, ys(i)); }
+  for (let j = 0; j < m; j++) { const ty = yg(j); b += bline(`M${xg},${ty} H${xg + 34}`) + arrowR(xg + 42, ty) + `<text class="t3" x="${xg + 48}" y="${ty + 4}">${frac(n, m)}</text>`; marks += bmark(true, xg, ty); }
+  return { title: `${n} → ${m}`, parts: `${n} splitter${n > 1 ? 's' : ''}, ${m} merger${m > 1 ? 's' : ''}`, svg: bsvg(xg + 86, Math.max(ys(n - 1), yg(m - 1)) + 30, b + marks),
     note: n > m ? `Each input at most ${frac(m, n)} of the belt's limit.` : '' };
 }
 function balOther() {
@@ -1226,7 +1245,7 @@ function balOther() {
   let b = bline('M6,20 H164'), bm = '';
   [60, 112].forEach(x => { b += bline(`M${x},20 V46`) + box(x, 46); bm += bmark(false, x, 20); });
   b += bline('M164,20 V46') + box(164, 46) + bline('M164,20 H232') + box(245, 9, 'SINK') + bmark(false, 164, 20) + `<text class="t3" x="174" y="12">overflow</text>`;
-  const c = bline('M6,34 H70') + bline('M70,34 H100 V14 H150') + arrowR(158, 14) + bline('M70,34 H130') + bline('M70,34 H100 V54 H130 V34') + bline('M130,34 H150') + arrowR(158, 34) +
+  const c = bline('M6,34 H70') + bline('M70,34 V14 H150') + arrowR(158, 14) + bline('M70,34 H130') + bline('M70,34 V56 H130 V34') + bline('M130,34 H150') + arrowR(158, 34) +
     bmark(false, 70, 34) + bmark(true, 130, 34) + `<text class="t3" x="164" y="18">1/3</text><text class="t3" x="164" y="38">2/3</text><text class="t3" x="6" y="26">1</text>`;
   return [
     { title: 'Manifold', parts: 'one splitter per building', svg: bsvg(250, 76, a + am), use: 'the belt carries enough for every building.', note: 'The first buildings fill first. All run full after a few minutes. The planner draws this.' },
@@ -1237,7 +1256,7 @@ function renderBal() {
   const card = c => `<div class="bal-card"><h4>${c.title}<small>${c.parts}</small></h4>${c.svg}${c.use ? `<p><b>Use when</b>${c.use}</p>` : ''}${c.note ? `<p>${c.note}</p>` : ''}</div>`;
   const use = t => `<p class="use"><b>Use when</b>${t}</p>`;
   $('bal').innerHTML = `
-    <p><b class="bk">■</b> splitter · <b class="bk">□</b> merger · dotted line: belt looped back · fractions: share of one input belt</p>
+    <p><b class="bk">■</b> splitter · <b class="bk">□</b> merger · dotted line: belt looped back · gap in a line: that belt passes under the other · fractions: share of one input belt</p>
     <h3>Split one belt evenly</h3>${use('buildings must all start together, or the belt is short and every building should share the shortfall.')}<div class="bal-grid">${[2, 3, 4, 5, 6, 7, 8, 9, 10, 12].map(n => card(balSplit(n))).join('')}</div>
     <h3>Balance several belts</h3>${use('belts of different speeds feed lines that need equal amounts.')}<div class="bal-grid">${[[2, 2], [2, 3], [3, 2], [3, 3]].map(([n, m]) => card(balMix(n, m))).join('')}</div>
     <h3>Other belt patterns</h3><div class="bal-grid">${balOther().map(card).join('')}</div>`;
